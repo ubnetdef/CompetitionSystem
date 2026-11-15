@@ -25,6 +25,23 @@ def encrypt_credentials(username, password):
     return _fernet().encrypt(payload).decode("ascii")
 
 
+def encrypt_secret(secret):
+    if not isinstance(secret, str) or not secret:
+        raise ValueError("A non-empty secret is required.")
+    return _fernet().encrypt(secret.encode("utf-8")).decode("ascii")
+
+
+def decrypt_secret(token):
+    fernet = _fernet()
+    try:
+        return fernet.decrypt(token.encode("ascii")).decode("utf-8")
+    except (InvalidToken, UnicodeDecodeError, TypeError, ValueError) as error:
+        raise ValueError(
+            "The stored Discord webhook URL cannot be decrypted. "
+            "Check CHECK_CREDENTIAL_KEY."
+        ) from error
+
+
 def decrypt_credentials(token, credential_key=None, secret_key=None):
     try:
         payload = _fernet(credential_key=credential_key).decrypt(token.encode("ascii"))

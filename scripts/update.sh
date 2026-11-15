@@ -150,3 +150,4 @@ fi
 
 docker compose ps
 printf '\nUpdate complete. The .env file and Docker volumes were left in place.\nDatabase backup: %s\n' "$DATABASE_BACKUP"
+printf 'Discord store settings saved in Admin > Management Controls are stored in the database and remain in place after updates.\n'

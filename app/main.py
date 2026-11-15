@@ -14,12 +14,15 @@ from .models import (
     Host,
     HostGroup,
     PlatformSetting,
+    ScoreAdjustment,
     ScoreResult,
     ScoreRound,
     Service,
     Team,
     TeamServiceConfig,
+    competition_teams,
 )
+from .scores import score_totals_by_team
 from .security import team_required
 from .utils import address_matches_ranges, valid_host
 
@@ -176,39 +179,60 @@ def _render_scoreboard_page():
     latest_results = {}
     if selected:
         rows, services, latest_results = _scoreboard_snapshot(selected)
-    return render_template(
-        "scoreboard.html",
-        competitions=competitions,
-        selected=selected,
-        rows=rows,
-        services=services,
-        latest_results=latest_results,
-        show_competition_selector=show_competition_selector,
+    response = make_response(
+        render_template(
+            "scoreboard.html",
+            competitions=competitions,
+            selected=selected,
+            rows=rows,
+            services=services,
+            latest_results=latest_results,
+            show_competition_selector=show_competition_selector,
+        )
     )
+    if current_user.is_authenticated:
+        response.headers["Cache-Control"] = "private, no-store"
+        response.vary.add("Cookie")
+    return response
 
 
 def _scoreboard_snapshot(competition):
+    hidden_team_ids = {
+        team_id
+        for (team_id,) in db.session.query(competition_teams.c.team_id).filter(
+            competition_teams.c.competition_id == competition.id,
+            competition_teams.c.hidden_from_scoreboard.is_(True),
+        )
+    }
     teams = sorted(
-        competition.teams_with_accounts,
+        (
+            team
+            for team in competition.teams_with_accounts
+            if team.id not in hidden_team_ids
+        ),
         key=lambda team: team.name.casefold(),
     )
-    point_totals = (
-        db.session.query(
-            Team.id,
-            func.coalesce(func.sum(ScoreResult.points), 0).label("score"),
+    addresses_by_team = {}
+    if current_user.is_authenticated and teams:
+        hosts = (
+            Host.query.filter(
+                Host.competition_id == competition.id,
+                Host.team_id.in_([team.id for team in teams]),
+            )
+            .order_by(Host.id)
+            .all()
         )
-        .join(ScoreResult, ScoreResult.team_id == Team.id)
-        .join(ScoreRound, ScoreResult.round_id == ScoreRound.id)
-        .filter(
-            ScoreRound.competition_id == competition.id,
-            ScoreRound.status == "completed",
-        )
-        .group_by(Team.id)
-        .all()
-    )
-    score_by_team = {team_id: score for team_id, score in point_totals}
+        for host in hosts:
+            addresses_by_team.setdefault(host.team_id, {})[
+                host.host_group_id
+            ] = host.address
+    score_by_team = score_totals_by_team(competition.id)
     rows = [
-        {"team": team, "score": score_by_team.get(team.id, 0)}
+        {
+            "team": team,
+            "score": score_by_team.get(team.id, 0),
+            "addresses": addresses_by_team.get(team.id, {}),
+        }
         for team in teams
     ]
     services = (
@@ -246,7 +270,9 @@ def _scoreboard_snapshot(competition):
         .all()
     )
     latest_results = {
-        (result.team_id, result.service_id): result for result in result_rows
+        (result.team_id, result.service_id): result
+        for result in result_rows
+        if result.team_id not in hidden_team_ids
     }
     return rows, services, latest_results
 
@@ -261,6 +287,13 @@ def scoreboard_live(competition_id):
     ):
         return jsonify(error="Competition not found or not active."), 404
 
+    hidden_team_ids = {
+        team_id
+        for (team_id,) in db.session.query(competition_teams.c.team_id).filter(
+            competition_teams.c.competition_id == competition.id,
+            competition_teams.c.hidden_from_scoreboard.is_(True),
+        )
+    }
     latest_round = (
         ScoreRound.query.filter_by(competition_id=competition.id)
         .order_by(ScoreRound.number.desc())
@@ -277,21 +310,37 @@ def scoreboard_live(competition_id):
     version_parts = [
         str(competition.round_number),
         f"{latest_round.id}:{latest_round.status}" if latest_round else "no-rounds",
+        str(
+            db.session.query(func.max(ScoreAdjustment.id))
+            .filter(ScoreAdjustment.competition_id == competition.id)
+            .scalar()
+            or 0
+        ),
         *(f"{service.id}:{int(service.enabled)}:{int(service.paused)}:{int(service.hidden_from_scoreboard)}"
           for service in service_versions),
         *(
-            f"{team.id}:{team.name}"
+            f"{team.id}:{team.name}:{int(team.id in hidden_team_ids)}"
             for team in sorted(
                 competition.teams_with_accounts,
                 key=lambda item: item.id,
             )
         ),
     ]
+    if current_user.is_authenticated:
+        version_parts.extend(
+            f"host:{host.id}:{host.address}"
+            for host in Host.query.filter_by(competition_id=competition.id)
+            .order_by(Host.id)
+            .all()
+        )
     etag = hashlib.sha256("|".join(version_parts).encode("utf-8")).hexdigest()
     if request.if_none_match.contains(etag):
         response = make_response("", 304)
         response.set_etag(etag)
-        response.headers["Cache-Control"] = "no-cache"
+        response.headers["Cache-Control"] = (
+            "private, no-store" if current_user.is_authenticated else "no-cache"
+        )
+        response.vary.add("Cookie")
         return response
 
     rows, services, latest_results = _scoreboard_snapshot(competition)
@@ -306,6 +355,11 @@ def scoreboard_live(competition_id):
                 "name": row["team"].name,
                 "score": row["score"],
                 "rank": rank,
+                **(
+                    {"addresses": row["addresses"]}
+                    if current_user.is_authenticated
+                    else {}
+                ),
             }
             for rank, row in enumerate(rows, start=1)
         ],
@@ -313,6 +367,7 @@ def scoreboard_live(competition_id):
             {
                 "id": service.id,
                 "group": service.host_group.name if service.host_group else "General",
+                "host_group_id": service.host_group_id,
                 "check_type": service.check_type.upper(),
                 "enabled": service.enabled,
                 "paused": service.paused,
@@ -329,7 +384,10 @@ def scoreboard_live(competition_id):
         ],
     )
     response.set_etag(etag)
-    response.headers["Cache-Control"] = "no-cache"
+    response.headers["Cache-Control"] = (
+        "private, no-store" if current_user.is_authenticated else "no-cache"
+    )
+    response.vary.add("Cookie")
     return response
 
 

@@ -131,11 +131,14 @@ grep -Fxq "BASE_DOMAIN=competition.example.org" "$TEMP_DIR/fresh/.env"
 grep -Fxq "APP_BIND_ADDRESS=127.0.0.1" "$TEMP_DIR/fresh/.env"
 grep -Fxq "SCORING_THREADS=64" "$TEMP_DIR/fresh/.env"
 grep -Fxq "SCORING_TICK_SECONDS=5" "$TEMP_DIR/fresh/.env"
+grep -Fxq "DISCORD_STORE_WEBHOOK_URL=" "$TEMP_DIR/fresh/.env"
+grep -Fxq "DISCORD_STORE_ROLE_ID=" "$TEMP_DIR/fresh/.env"
 grep -Fq "compose config --quiet" "$FRESH_LOG"
 grep -Fq "compose up -d --build --remove-orphans" "$FRESH_LOG"
 grep -Fq "compose exec -T web python -c" "$FRESH_LOG"
 grep -Fq "compose exec -T scoring-worker flask --app app:create_app db-check" "$FRESH_LOG"
 grep -Fq "compose exec web flask --app app:create_app bootstrap-admin" "$FRESH_LOG"
+grep -Fq "Store purchase notifications can be configured later in Admin > Management" "$FRESH_OUTPUT"
 [[ -f "$FRESH_ADMIN" ]]
 if grep -Fq "rm -f test-container" "$FRESH_LOG"; then
   echo "Default installer mode unexpectedly entered the Docker reset path." >&2

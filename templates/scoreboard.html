@@ -4,6 +4,11 @@
 {% block content %}
 <header class="scoreboard-heading">
   <h1>{{ selected.name if selected else "Scoreboard" }}</h1>
+  {% if current_user.is_authenticated and selected and services %}
+    <div class="scoreboard-tools">
+      <button class="button button-secondary button-small" type="button" data-toggle-addresses aria-pressed="false">Show Addresses</button>
+    </div>
+  {% endif %}
 </header>
 {% if competitions %}
   {% if show_competition_selector %}
@@ -49,7 +54,7 @@
                   {% set cell_status = "unknown" %}
                   {% set cell_label = "No completed result yet" %}
                 {% endif %}
-                <td class="score-result-cell" data-result-status="{{ cell_status }}" data-team-id="{{ row.team.id }}" data-service-id="{{ service.id }}" aria-label="{{ cell_label }}" title="{{ cell_label }}"><span class="visually-hidden">{{ cell_status }}</span></td>
+                <td class="score-result-cell" data-result-status="{{ cell_status }}" data-team-id="{{ row.team.id }}" data-service-id="{{ service.id }}" aria-label="{{ cell_label }}" data-status-label="{{ cell_label }}" title="{{ cell_label }}"{% if current_user.is_authenticated %} data-host-address="{{ row.addresses.get(service.host_group_id, '') }}"{% endif %}><span class="visually-hidden">{{ cell_status }}</span>{% if current_user.is_authenticated %}<span class="score-cell-address">{{ row.addresses.get(service.host_group_id, "—") }}</span>{% endif %}</td>
               {% endfor %}
             </tr>
           {% else %}<tr><td colspan="{{ services|length + 1 }}" class="table-empty">No teams have been enrolled.</td></tr>{% endfor %}

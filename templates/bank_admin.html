@@ -3,7 +3,7 @@
 {% block content %}
 <section class="page-heading"><p class="eyebrow">TEAM BANK BALANCES</p><h1>Bank operations</h1><p>Manage dollar balances and review the auditable transaction ledger.</p></section>
 
-<section class="section-block">
+<section class="section-block bank-operation-grid">
   <form class="panel form-panel" method="post" action="{{ url_for('bank.adjust') }}" onsubmit="return !this.elements.all_teams.checked || confirm('Apply this fund action to every team account?');">
     <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
     <p class="eyebrow">FUND CONTROLS</p><h2>Adjust team balance</h2>
@@ -20,9 +20,6 @@
     <p class="small-muted">Set and reset actions add only the deposit or withdrawal needed to reach the target. Existing ledger entries are never erased. An all-team withdrawal is rejected entirely if any selected balance is too low.</p>
     <button class="button button-primary" type="submit">Save fund action</button>
   </form>
-</section>
-
-<section class="section-block" id="uptime-rewards">
   <form class="panel form-panel" method="post" action="{{ url_for('bank.update_check_type_payouts') }}">
     <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
     <p class="eyebrow">UPTIME REWARDS</p><h2>Check-type payout rates</h2>
@@ -37,6 +34,28 @@
     </div>
     <button class="button button-primary" type="submit">Save uptime rates</button>
   </form>
+</section>
+
+<section class="section-block transaction-maintenance">
+  <div class="section-heading"><div><p class="eyebrow">LEDGER MAINTENANCE</p><h2>Clear transactions</h2></div></div>
+  <div class="panel transaction-maintenance-panel">
+    <p class="small-muted">Clearing removes matching bank ledger entries and recalculates affected balances. Linked store orders are marked refunded and limited stock is returned. Scoring results remain intact. Every operation requires a separate review and confirmation.</p>
+    <div class="transaction-clear-actions">
+      <a class="button button-danger" href="{{ url_for('bank.clear_transactions', scope='all') }}">Review all transactions</a>
+      <form method="get" action="{{ url_for('bank.clear_transactions') }}">
+        <input type="hidden" name="scope" value="team">
+        <label class="visually-hidden" for="clear_team_id">Team account to clear</label>
+        <select id="clear_team_id" name="team_id" required>
+          <option value="">Choose a team account</option>
+          {% for team in all_teams %}<option value="{{ team.id }}">{{ team.name }}</option>{% endfor %}
+        </select>
+        <button class="button button-secondary" type="submit">Review team transactions</button>
+      </form>
+      {% if transaction_filters_applied %}
+        <a class="button button-secondary" href="{{ url_for('bank.clear_transactions', scope='filtered', q=request.args.get('q', ''), team_id=request.args.get('team_id', ''), kind=request.args.get('kind', ''), source=request.args.get('source', ''), start_date=request.args.get('start_date', ''), end_date=request.args.get('end_date', ''), min_amount=request.args.get('min_amount', ''), max_amount=request.args.get('max_amount', '')) }}">Review filtered transactions</a>
+      {% endif %}
+    </div>
+  </div>
 </section>
 
 <section class="section-block">

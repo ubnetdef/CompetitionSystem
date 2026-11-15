@@ -1,5 +1,6 @@
 from datetime import date, datetime, time, timedelta, timezone
 from decimal import Decimal, InvalidOperation
+import hashlib
 
 from flask import Blueprint, abort, flash, redirect, render_template, request, url_for
 from flask_login import current_user, login_required
@@ -7,7 +8,15 @@ from sqlalchemy import and_, case, false, func, or_
 
 from .check_catalog import CHECK_TYPE_PAYOUTS
 from .extensions import db
-from .models import BankTransaction, Order, PlatformSetting, ScoreResult, Team, User
+from .models import (
+    BankTransaction,
+    Order,
+    PlatformSetting,
+    Product,
+    ScoreResult,
+    Team,
+    User,
+)
 from .security import roles_required, team_required
 
 bank_bp = Blueprint("bank", __name__)
@@ -35,8 +44,9 @@ def balance_for(team_id):
     ).scalar()
 
 
-def _query_money(name, label):
-    raw = request.args.get(name, "").strip()
+def _query_money(name, label, params=None):
+    params = params or request.args
+    raw = params.get(name, "").strip()
     if not raw:
         return None
     try:
@@ -50,12 +60,13 @@ def _query_money(name, label):
     return amount.quantize(Decimal("1"))
 
 
-def _apply_transaction_filters(query, staff):
+def _apply_transaction_filters(query, staff, filters=None):
+    filters = filters or request.args
     query = query.join(Team, BankTransaction.team_id == Team.id)
     if staff:
         query = query.outerjoin(User, BankTransaction.created_by_id == User.id)
 
-    text = request.args.get("q", "").strip()
+    text = filters.get("q", "").strip()
     if text:
         search = f"%{text}%"
         criteria = [BankTransaction.description.ilike(search), Team.name.ilike(search)]
@@ -63,14 +74,14 @@ def _apply_transaction_filters(query, staff):
             criteria.append(User.username.ilike(search))
         query = query.filter(or_(*criteria))
 
-    kind = request.args.get("kind", "")
+    kind = filters.get("kind", "")
     if kind in {"credit", "debit"}:
         query = query.filter(BankTransaction.kind == kind)
     elif kind:
         flash("Choose a valid transaction type filter.", "error")
         query = query.filter(false())
 
-    source = request.args.get("source", "")
+    source = filters.get("source", "")
     if source == "store":
         query = query.filter(
             or_(
@@ -98,7 +109,7 @@ def _apply_transaction_filters(query, staff):
         query = query.filter(false())
 
     if staff:
-        raw_team_id = request.args.get("team_id", "").strip()
+        raw_team_id = filters.get("team_id", "").strip()
         if raw_team_id:
             try:
                 team_id = int(raw_team_id)
@@ -108,10 +119,10 @@ def _apply_transaction_filters(query, staff):
             else:
                 query = query.filter(BankTransaction.team_id == team_id)
 
-    raw_start_day = request.args.get("start_date", "").strip()
-    raw_end_day = request.args.get("end_date", "").strip()
-    start_day = _query_date("start_date", "start")
-    end_day = _query_date("end_date", "end")
+    raw_start_day = filters.get("start_date", "").strip()
+    raw_end_day = filters.get("end_date", "").strip()
+    start_day = _query_date("start_date", "start", filters)
+    end_day = _query_date("end_date", "end", filters)
     if (raw_start_day and start_day is None) or (raw_end_day and end_day is None):
         query = query.filter(false())
     elif start_day and end_day and end_day < start_day:
@@ -129,10 +140,10 @@ def _apply_transaction_filters(query, staff):
                 < datetime.combine(end_day + timedelta(days=1), time.min, tzinfo=timezone.utc)
             )
 
-    raw_min_amount = request.args.get("min_amount", "").strip()
-    raw_max_amount = request.args.get("max_amount", "").strip()
-    min_amount = _query_money("min_amount", "minimum")
-    max_amount = _query_money("max_amount", "maximum")
+    raw_min_amount = filters.get("min_amount", "").strip()
+    raw_max_amount = filters.get("max_amount", "").strip()
+    min_amount = _query_money("min_amount", "minimum", filters)
+    max_amount = _query_money("max_amount", "maximum", filters)
     if (raw_min_amount and min_amount is None) or (
         raw_max_amount and max_amount is None
     ):
@@ -148,8 +159,9 @@ def _apply_transaction_filters(query, staff):
     return query
 
 
-def _query_date(name, label):
-    raw = request.args.get(name, "").strip()
+def _query_date(name, label, params=None):
+    params = params or request.args
+    raw = params.get(name, "").strip()
     if not raw:
         return None
     try:
@@ -212,6 +224,226 @@ def home():
         check_type_payouts=(
             settings.check_type_payouts if settings else {}
         ) or {},
+    )
+
+
+def _transaction_order_id(transaction):
+    if transaction.order_id is not None:
+        return transaction.order_id
+    prefix = "Refund for store order #"
+    if not transaction.description.startswith(prefix):
+        return None
+    raw_id = transaction.description[len(prefix):].split(" ", 1)[0]
+    try:
+        return int(raw_id)
+    except ValueError:
+        return None
+
+
+def _selected_transactions_for_clear(scope, team_id, filters):
+    query = BankTransaction.query
+    if scope == "all":
+        return query.order_by(BankTransaction.id).all()
+    if scope == "team":
+        team = (
+            Team.query.filter_by(id=team_id)
+            .filter(Team.user.has())
+            .first()
+        )
+        if team is None:
+            return None, "Choose an existing team account."
+        return (
+            query.filter(BankTransaction.team_id == team.id)
+            .order_by(BankTransaction.id)
+            .all()
+        )
+    if scope != "filtered":
+        return None, "Choose a valid transaction clearing scope."
+    if not any(filters.get(name, "").strip() for name in TRANSACTION_FILTER_ARGS):
+        return None, "Apply at least one ledger filter before clearing filtered transactions."
+
+    filtered_query = _apply_transaction_filters(query, staff=True, filters=filters)
+    selected = filtered_query.order_by(BankTransaction.id).all()
+    if not selected:
+        return None, "No transactions match the selected ledger filters."
+
+    order_ids = {
+        order_id
+        for order_id in (_transaction_order_id(item) for item in selected)
+        if order_id is not None
+    }
+    if order_ids:
+        related_transactions = query.filter(
+            or_(
+                BankTransaction.order_id.in_(order_ids),
+                BankTransaction.description.in_(
+                    [f"Refund for store order #{order_id}" for order_id in order_ids]
+                ),
+            )
+        ).all()
+        selected_by_id = {transaction.id: transaction for transaction in selected}
+        selected_by_id.update(
+            {transaction.id: transaction for transaction in related_transactions}
+        )
+        selected = sorted(selected_by_id.values(), key=lambda item: item.id)
+    return selected
+
+
+def _transaction_selection_token(transactions):
+    parts = [str(transaction.id) for transaction in transactions]
+    order_ids = {
+        order_id
+        for order_id in (_transaction_order_id(item) for item in transactions)
+        if order_id is not None
+    }
+    if order_ids:
+        orders = Order.query.filter(Order.id.in_(order_ids)).all()
+        parts.extend(
+            f"{order.id}:{order.status}:{order.quantity}:{order.product.stock_count}"
+            for order in sorted(orders, key=lambda item: item.id)
+        )
+    return hashlib.sha256(",".join(parts).encode("utf-8")).hexdigest()
+
+
+@bank_bp.route("/transactions/clear", methods=["GET", "POST"])
+@roles_required("admin", "banker")
+def clear_transactions():
+    scope = request.values.get("scope", "")
+    team_id = request.values.get("team_id", type=int)
+    filters = (
+        {
+            name: request.form.get(f"filter_{name}", "")
+            for name in TRANSACTION_FILTER_ARGS
+        }
+        if request.method == "POST"
+        else request.args
+    )
+    transactions = _selected_transactions_for_clear(scope, team_id, filters)
+    if isinstance(transactions, tuple):
+        _, message = transactions
+        flash(message, "error")
+        return redirect(url_for("bank.home"))
+
+    if request.method == "POST":
+        def confirmation_url():
+            arguments = {"scope": scope}
+            if scope == "team":
+                arguments["team_id"] = team_id
+            arguments.update(
+                {
+                    name: filters.get(name)
+                    for name in TRANSACTION_FILTER_ARGS
+                    if filters.get(name)
+                }
+            )
+            return url_for("bank.clear_transactions", **arguments)
+
+        if request.form.get("acknowledge") != "yes":
+            flash("Confirm that you understand the transaction clearing impact.", "error")
+            return redirect(confirmation_url())
+        if _transaction_selection_token(transactions) != request.form.get(
+            "selection_token"
+        ):
+            flash(
+                "The matching transactions changed while you were reviewing. Check the updated selection and confirm again.",
+                "info",
+            )
+            return redirect(confirmation_url())
+        if not transactions:
+            flash("There are no transactions to clear.", "info")
+            return redirect(url_for("bank.home"))
+
+        transaction_ids = [transaction.id for transaction in transactions]
+        transactions = (
+            BankTransaction.query.filter(BankTransaction.id.in_(transaction_ids))
+            .with_for_update()
+            .populate_existing()
+            .all()
+        )
+        if {transaction.id for transaction in transactions} != set(transaction_ids):
+            db.session.rollback()
+            flash(
+                "The matching transactions changed while you were reviewing. Check the updated selection and confirm again.",
+                "info",
+            )
+            return redirect(confirmation_url())
+        order_ids = {
+            order_id
+            for order_id in (_transaction_order_id(item) for item in transactions)
+            if order_id is not None
+        }
+        orders = (
+            Order.query.filter(Order.id.in_(order_ids))
+            .with_for_update()
+            .populate_existing()
+            .all()
+            if order_ids
+            else []
+        )
+        product_ids = {
+            order.product_id
+            for order in orders
+        }
+        products = (
+            Product.query.filter(Product.id.in_(product_ids))
+            .with_for_update()
+            .populate_existing()
+            .all()
+            if product_ids
+            else []
+        )
+        products_by_id = {product.id: product for product in products}
+        if _transaction_selection_token(transactions) != request.form.get(
+            "selection_token"
+        ):
+            db.session.rollback()
+            flash(
+                "A linked store order changed while you were reviewing. Check the updated selection and confirm again.",
+                "info",
+            )
+            return redirect(confirmation_url())
+        restored_units = 0
+        for order in orders:
+            if order.status != "refunded":
+                product = products_by_id.get(order.product_id)
+                if product is not None and product.stock_count is not None:
+                    product.stock_count += order.quantity
+                    restored_units += order.quantity
+                order.status = "refunded"
+        cleared_count = len(transactions)
+        for transaction in transactions:
+            db.session.delete(transaction)
+        db.session.commit()
+        flash(
+            f"Cleared {cleared_count} transaction(s). Linked orders were marked refunded; {restored_units} limited-stock unit(s) were returned. Score results were not changed.",
+            "success",
+        )
+        return redirect(url_for("bank.home"))
+
+    order_ids = {
+        order_id
+        for order_id in (_transaction_order_id(item) for item in transactions)
+        if order_id is not None
+    }
+    orders = Order.query.filter(Order.id.in_(order_ids)).all() if order_ids else []
+    restock_units = sum(
+        order.quantity
+        for order in orders
+        if order.status != "refunded" and order.product.stock_count is not None
+    )
+    selected_teams = {transaction.team_id for transaction in transactions}
+    team = db.session.get(Team, team_id) if scope == "team" else None
+    return render_template(
+        "bank_clear_transactions.html",
+        scope=scope,
+        team=team,
+        transactions=transactions,
+        affected_team_count=len(selected_teams),
+        linked_order_count=len(orders),
+        restock_units=restock_units,
+        selection_token=_transaction_selection_token(transactions),
+        filter_values=filters,
+        filter_names=TRANSACTION_FILTER_ARGS,
     )
 
 

@@ -11,6 +11,13 @@ competition_teams = db.Table(
     "competition_teams",
     db.Column("competition_id", db.Integer, db.ForeignKey("competitions.id"), primary_key=True),
     db.Column("team_id", db.Integer, db.ForeignKey("teams.id"), primary_key=True),
+    db.Column(
+        "hidden_from_scoreboard",
+        db.Boolean,
+        nullable=False,
+        default=False,
+        server_default=db.false(),
+    ),
 )
 
 
@@ -46,6 +53,8 @@ class PlatformSetting(db.Model):
     )
     score_check_hints_enabled = db.Column(db.Boolean, nullable=False, default=False)
     check_type_payouts = db.Column(db.JSON, nullable=False, default=dict)
+    discord_store_webhook_encrypted = db.Column(db.Text)
+    discord_store_role_id = db.Column(db.String(32))
 
 
 class Team(db.Model):
@@ -277,6 +286,28 @@ class ScoreResult(db.Model):
     score_round = db.relationship("ScoreRound", back_populates="results")
     team = db.relationship("Team")
     service = db.relationship("Service")
+
+
+class ScoreAdjustment(db.Model):
+    __tablename__ = "score_adjustments"
+
+    id = db.Column(db.Integer, primary_key=True)
+    competition_id = db.Column(
+        db.Integer, db.ForeignKey("competitions.id"), nullable=False, index=True
+    )
+    team_id = db.Column(db.Integer, db.ForeignKey("teams.id"), nullable=False, index=True)
+    amount = db.Column(db.Integer, nullable=False)
+    kind = db.Column(db.String(20), nullable=False)
+    reason = db.Column(db.String(255), nullable=False)
+    created_by_id = db.Column(db.Integer, db.ForeignKey("users.id"))
+    created_at = db.Column(
+        db.DateTime(timezone=True),
+        nullable=False,
+        default=lambda: datetime.now(timezone.utc),
+    )
+    competition = db.relationship("Competition")
+    team = db.relationship("Team")
+    created_by = db.relationship("User")
 
 
 class BankTransaction(db.Model):

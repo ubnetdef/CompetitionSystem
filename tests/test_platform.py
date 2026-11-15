@@ -27,6 +27,7 @@ from app.models import (
     OrderAnswer,
     Product,
     ProductQuestion,
+    ScoreAdjustment,
     ScoreRound,
     ScoreResult,
     Service,
@@ -34,6 +35,7 @@ from app.models import (
     Team,
     TeamServiceConfig,
     User,
+    competition_teams,
 )
 from app.scoring import _credentials, _probe, process_scoring_round
 from app.tasks import (
@@ -96,6 +98,34 @@ class PlatformTests(unittest.TestCase):
         db.session.commit()
         missing_admin_check = runner.invoke(args=["has-admin"])
         self.assertNotEqual(missing_admin_check.exit_code, 0)
+
+    def test_discord_webhook_requires_secure_url_and_numeric_role(self):
+        config = {
+            "TESTING": True,
+            "SECRET_KEY": "discord-test-key",
+            "CHECK_CREDENTIAL_KEY": "1" * 64,
+        }
+        with self.assertRaisesRegex(ValueError, "HTTPS Discord webhook URL"):
+            create_app(
+                {
+                    **config,
+                    "DISCORD_STORE_WEBHOOK_URL": (
+                        "http://discord.com/api/webhooks/123/token"
+                    ),
+                    "DISCORD_STORE_ROLE_ID": "123456789012345678",
+                }
+            )
+
+        with self.assertRaisesRegex(ValueError, "numeric ID"):
+            create_app(
+                {
+                    **config,
+                    "DISCORD_STORE_WEBHOOK_URL": (
+                        "https://discord.com/api/webhooks/123/token"
+                    ),
+                    "DISCORD_STORE_ROLE_ID": "Green-Team",
+                }
+            )
 
     def test_shared_login_and_team_bank_api(self):
         response = self.login("blue", "a-long-test-password")
@@ -518,6 +548,10 @@ class PlatformTests(unittest.TestCase):
         self.assertIn(b"Scoreboard", bank_page.data)
         self.assertLess(
             bank_page.data.index(b"FUND CONTROLS"),
+            bank_page.data.index(b"UPTIME REWARDS"),
+        )
+        self.assertLess(
+            bank_page.data.index(b"LEDGER MAINTENANCE"),
             bank_page.data.index(b"TEAM ACCOUNTS"),
         )
         self.assertEqual(self.client.get("/scoreboard").status_code, 200)
@@ -837,16 +871,168 @@ class PlatformTests(unittest.TestCase):
         db.session.commit()
         self.login("blue", "a-long-test-password")
 
-        response = self.client.post(
-            f"/store/products/{product.id}/purchase",
-            data={"quantity": "2", f"question_{product.questions[0].id}": "M"},
-        )
+        webhook_url = "https://discord.com/api/webhooks/123456789/fake-token"
+        role_id = "123456789012345678"
+        self.app.config["DISCORD_STORE_WEBHOOK_URL"] = webhook_url
+        self.app.config["DISCORD_STORE_ROLE_ID"] = role_id
+        webhook_response = requests.Response()
+        webhook_response.status_code = 204
+        with patch(
+            "app.discord_webhooks.requests.post",
+            return_value=webhook_response,
+        ) as send_webhook:
+            response = self.client.post(
+                f"/store/products/{product.id}/purchase",
+                data={"quantity": "2", f"question_{product.questions[0].id}": "M"},
+            )
         self.assertEqual(response.status_code, 302)
+        send_webhook.assert_called_once_with(
+            webhook_url,
+            json={
+                "content": (
+                    f"<@&{role_id}>: **Competition Shirt** purchased by **Blue Team**"
+                ),
+                "allowed_mentions": {
+                    "parse": [],
+                    "roles": [role_id],
+                    "users": [],
+                },
+            },
+            timeout=(3, 5),
+            allow_redirects=False,
+        )
         self.assertEqual(balance_for(self.team.id), Decimal("15.00"))
         self.assertEqual(product.stock_count, 1)
         order = Order.query.one()
         self.assertEqual(order.status, "pending")
         self.assertEqual(order.answers[0].answer, "M")
+
+    def test_store_purchase_remains_saved_if_discord_notification_fails(self):
+        db.session.add(
+            BankTransaction(
+                team_id=self.team.id,
+                kind="credit",
+                amount=Decimal("10.00"),
+                description="Initial competition funds",
+            )
+        )
+        product = Product(
+            name="Bribe Red Team",
+            price=Decimal("5.00"),
+            published=True,
+        )
+        db.session.add(product)
+        db.session.commit()
+        self.login("blue", "a-long-test-password")
+        self.app.config["DISCORD_STORE_WEBHOOK_URL"] = (
+            "https://discord.com/api/webhooks/123456789/fake-token"
+        )
+        self.app.config["DISCORD_STORE_ROLE_ID"] = "123456789012345678"
+
+        with patch(
+            "app.discord_webhooks.requests.post",
+            side_effect=requests.Timeout(),
+        ):
+            response = self.client.post(
+                f"/store/products/{product.id}/purchase",
+                data={"quantity": "1"},
+                follow_redirects=True,
+            )
+
+        self.assertEqual(response.status_code, 200)
+        self.assertIn(b"Discord purchase notification could not be sent", response.data)
+        self.assertEqual(Order.query.count(), 1)
+        self.assertEqual(balance_for(self.team.id), Decimal("5.00"))
+
+    def test_bank_transaction_clear_requires_review_and_restores_store_inventory(self):
+        product = Product(
+            name="Limited challenge token",
+            price=Decimal("10.00"),
+            stock_count=0,
+            max_per_team=1,
+            published=True,
+        )
+        db.session.add(product)
+        db.session.flush()
+        order = Order(
+            team_id=self.team.id,
+            product_id=product.id,
+            quantity=2,
+            unit_price=Decimal("10.00"),
+            status="pending",
+        )
+        db.session.add(order)
+        db.session.flush()
+        db.session.add_all(
+            (
+                BankTransaction(
+                    team_id=self.team.id,
+                    order_id=order.id,
+                    kind="debit",
+                    amount=Decimal("20.00"),
+                    description=f"Store purchase: {product.name}",
+                ),
+                BankTransaction(
+                    team_id=self.team.id,
+                    kind="credit",
+                    amount=Decimal("20.00"),
+                    description=f"Refund for store order #{order.id}",
+                ),
+                BankTransaction(
+                    team_id=self.team.id,
+                    kind="credit",
+                    amount=Decimal("100.00"),
+                    description="Unrelated account funding",
+                ),
+            )
+        )
+        db.session.commit()
+        self.login("admin", "another-long-test-password")
+
+        self.assertEqual(
+            self.client.get("/bank/transactions/clear?scope=all").status_code,
+            200,
+        )
+        self.assertEqual(
+            self.client.get(
+                f"/bank/transactions/clear?scope=team&team_id={self.team.id}"
+            ).status_code,
+            200,
+        )
+        review = self.client.get(
+            "/bank/transactions/clear?scope=filtered&source=store&kind=debit"
+        )
+        self.assertEqual(review.status_code, 200)
+        self.assertIn(b"Limited stock to return", review.data)
+        self.assertIn(b"2", review.data)
+        selection_token = review.data.decode().split(
+            'name="selection_token" value="', 1
+        )[1].split('"', 1)[0]
+        self.assertEqual(BankTransaction.query.count(), 3)
+        self.assertEqual(product.stock_count, 0)
+
+        confirmation = {
+            "scope": "filtered",
+            "filter_source": "store",
+            "filter_kind": "debit",
+            "selection_token": selection_token,
+        }
+        missing_acknowledgment = self.client.post(
+            "/bank/transactions/clear", data=confirmation
+        )
+        self.assertEqual(missing_acknowledgment.status_code, 302)
+        self.assertEqual(BankTransaction.query.count(), 3)
+        self.assertEqual(product.stock_count, 0)
+
+        confirmation["acknowledge"] = "yes"
+        response = self.client.post(
+            "/bank/transactions/clear", data=confirmation
+        )
+        self.assertEqual(response.status_code, 302)
+        self.assertEqual(BankTransaction.query.count(), 1)
+        self.assertEqual(order.status, "refunded")
+        self.assertEqual(product.stock_count, 2)
+        self.assertEqual(balance_for(self.team.id), Decimal("100.00"))
 
     def test_purchase_rejects_insufficient_funds_without_order(self):
         product = Product(
@@ -3173,8 +3359,14 @@ class PlatformTests(unittest.TestCase):
             number=1,
             status="completed",
         )
+        host = Host(
+            competition=competition,
+            team=self.team,
+            host_group=group,
+            address="192.0.2.45",
+        )
         competition.teams.append(self.team)
-        db.session.add_all((competition, group, service, score_round))
+        db.session.add_all((competition, group, service, score_round, host))
         db.session.flush()
         db.session.add(
             ScoreResult(
@@ -3192,8 +3384,28 @@ class PlatformTests(unittest.TestCase):
 
         self.assertEqual(response.status_code, 200)
         self.assertEqual(response.json["teams"][0]["score"], 2)
+        self.assertNotIn("addresses", response.json["teams"][0])
         self.assertTrue(response.json["results"][0]["passed"])
-        etag = response.headers["ETag"]
+        public_page = self.client.get("/scoreboard")
+        self.assertNotIn(b"Show Addresses", public_page.data)
+        self.assertNotIn(b"192.0.2.45", public_page.data)
+
+        self.login("blue", "a-long-test-password")
+        private_page = self.client.get("/scoreboard")
+        self.assertIn(b"Show Addresses", private_page.data)
+        self.assertNotIn(b"Hide Addresses", private_page.data)
+        self.assertIn(b'data-host-address="192.0.2.45"', private_page.data)
+        authenticated = self.client.get(url)
+        self.assertEqual(
+            authenticated.json["teams"][0]["addresses"][str(group.id)],
+            "192.0.2.45",
+        )
+        self.assertEqual(
+            authenticated.headers["Cache-Control"],
+            "private, no-store",
+        )
+        self.assertIn("Cookie", authenticated.headers["Vary"])
+        etag = authenticated.headers["ETag"]
         unchanged = self.client.get(url, headers={"If-None-Match": etag})
         self.assertEqual(unchanged.status_code, 304)
 
@@ -3278,6 +3490,153 @@ class PlatformTests(unittest.TestCase):
             {"Blue Team", "Nonexistent Team"},
         )
 
+    def test_competition_lifecycle_hides_teams_and_audits_score_changes(self):
+        competition = Competition(name="Lifecycle controls", status="active")
+        hidden_team = Team(name="Red Team")
+        hidden_user = User(username="red-team", role="team", team=hidden_team)
+        hidden_user.set_password("red-team-test-password")
+        organizer = User(username="organizer", role="organizer")
+        organizer.set_password("organizer-test-password")
+        service = Service(
+            competition=competition,
+            name="Web check",
+            check_type="http",
+            protocol="http",
+            port=80,
+            points=10,
+        )
+        score_round = ScoreRound(
+            competition=competition,
+            number=1,
+            status="completed",
+        )
+        competition.teams.extend((self.team, hidden_team))
+        db.session.add_all(
+            (competition, hidden_team, hidden_user, organizer, service, score_round)
+        )
+        db.session.flush()
+        db.session.add_all(
+            (
+                ScoreResult(
+                    score_round=score_round,
+                    team=self.team,
+                    service=service,
+                    passed=True,
+                    points=10,
+                ),
+                ScoreResult(
+                    score_round=score_round,
+                    team=hidden_team,
+                    service=service,
+                    passed=True,
+                    points=4,
+                ),
+                BankTransaction(
+                    team_id=self.team.id,
+                    kind="credit",
+                    amount=50,
+                    description="Existing balance",
+                ),
+            )
+        )
+        db.session.commit()
+        self.login("organizer", "organizer-test-password")
+
+        page = self.client.get(f"/admin/competitions/{competition.id}")
+        self.assertEqual(page.status_code, 200)
+        self.assertIn(b"Team visibility", page.data)
+        self.assertIn(b"Award bonus points", page.data)
+        self.assertIn(b"Reset scores", page.data)
+        public_scoreboard_panel = page.data.split(b"PUBLIC SCOREBOARD", 1)[1].split(
+            b"lifecycle-score-actions", 1
+        )[0]
+        self.assertNotIn(b"<th>Points</th>", public_scoreboard_panel)
+
+        live_url = f"/scoreboard/live/{competition.id}"
+        initial_live = self.client.get(live_url)
+        initial_etag = initial_live.headers["ETag"]
+        self.assertEqual(len(initial_live.json["teams"]), 2)
+
+        response = self.client.post(
+            f"/admin/competitions/{competition.id}",
+            data={
+                "action": "team-visibility",
+                "team_id": hidden_team.id,
+                "visibility": "hide",
+            },
+        )
+        self.assertEqual(response.status_code, 302)
+        hidden_value = db.session.execute(
+            db.select(competition_teams.c.hidden_from_scoreboard).where(
+                competition_teams.c.competition_id == competition.id,
+                competition_teams.c.team_id == hidden_team.id,
+            )
+        ).scalar_one()
+        self.assertTrue(hidden_value)
+        updated_live = self.client.get(
+            live_url,
+            headers={"If-None-Match": initial_etag},
+        )
+        self.assertEqual(updated_live.status_code, 200)
+        self.assertEqual(
+            [row["name"] for row in updated_live.json["teams"]],
+            ["Blue Team"],
+        )
+        self.assertFalse(
+            any(
+                result["team_id"] == hidden_team.id
+                for result in updated_live.json["results"]
+            )
+        )
+        api_response = self.client.get(
+            f"/api/v1/competitions/{competition.id}/scoreboard"
+        )
+        self.assertEqual(
+            [row["team"] for row in api_response.json["standings"]],
+            ["Blue Team"],
+        )
+
+        self.client.post(
+            f"/admin/competitions/{competition.id}",
+            data={
+                "action": "award-bonus",
+                "team_id": self.team.id,
+                "points": "3",
+                "reason": "Scoring service outage outside team control",
+            },
+        )
+        api_response = self.client.get(
+            f"/api/v1/competitions/{competition.id}/scoreboard"
+        )
+        self.assertEqual(api_response.json["standings"][0]["points"], 13)
+        self.assertEqual(balance_for(self.team.id), 50)
+
+        self.client.post(
+            f"/admin/competitions/{competition.id}",
+            data={
+                "action": "reset-scores",
+                "team_id": self.team.id,
+                "reason": "Correcting the affected team score",
+            },
+        )
+        self.client.post(
+            f"/admin/competitions/{competition.id}",
+            data={
+                "action": "reset-scores",
+                "team_id": "all",
+                "reason": "End-of-event reset",
+            },
+        )
+        self.assertEqual(ScoreResult.query.count(), 2)
+        self.assertEqual(ScoreAdjustment.query.count(), 3)
+        self.assertEqual(balance_for(self.team.id), 50)
+        self.assertEqual(
+            self.client.get(
+                f"/api/v1/competitions/{competition.id}/scoreboard"
+            ).json["standings"][0]["points"],
+            0,
+        )
+
     def test_builder_rejects_enrolling_a_team_without_an_account(self):
         competition = Competition(name="Enrollment guard")
         unlinked_team = Team(name="Unlinked Team")
@@ -3328,6 +3687,56 @@ class PlatformTests(unittest.TestCase):
         settings = db.session.get(PlatformSetting, 1)
         self.assertFalse(settings.scoreboard_competition_selector_enabled)
         self.assertFalse(settings.score_check_hints_enabled)
+
+    def test_management_controls_can_save_and_test_discord_webhook(self):
+        self.login("admin", "another-long-test-password")
+        webhook_url = "https://discord.com/api/webhooks/123456789/fake-token"
+        role_id = "123456789012345678"
+        saved = self.client.post(
+            "/admin/management-controls",
+            data={
+                "action": "save-discord-settings",
+                "discord_store_webhook_url": webhook_url,
+                "discord_store_role_id": role_id,
+            },
+        )
+        self.assertEqual(saved.status_code, 302)
+        settings = db.session.get(PlatformSetting, 1)
+        self.assertNotEqual(settings.discord_store_webhook_encrypted, webhook_url)
+        self.assertEqual(settings.discord_store_role_id, role_id)
+
+        page = self.client.get("/admin/management-controls")
+        self.assertEqual(page.status_code, 200)
+        self.assertIn(b"A webhook is configured", page.data)
+        self.assertNotIn(webhook_url.encode(), page.data)
+
+        webhook_response = requests.Response()
+        webhook_response.status_code = 204
+        with patch(
+            "app.discord_webhooks.requests.post",
+            return_value=webhook_response,
+        ) as send_webhook:
+            tested = self.client.post(
+                "/admin/management-controls",
+                data={"action": "test-discord-settings"},
+                follow_redirects=True,
+            )
+
+        self.assertEqual(tested.status_code, 200)
+        self.assertIn(b"Discord test message sent.", tested.data)
+        send_webhook.assert_called_once_with(
+            webhook_url,
+            json={
+                "content": f"<@&{role_id}>: **Discord webhook test**",
+                "allowed_mentions": {
+                    "parse": [],
+                    "roles": [role_id],
+                    "users": [],
+                },
+            },
+            timeout=(3, 5),
+            allow_redirects=False,
+        )
 
     def test_archived_scoreboard_is_only_listed_in_management_controls(self):
         competition = Competition(

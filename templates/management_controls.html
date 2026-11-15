@@ -5,37 +5,61 @@
   <div><p class="eyebrow">PLATFORM SETTINGS</p><h1>Management controls</h1><p>Choose scoreboard options, team check hints, and restore archived boards.</p></div>
   <div class="heading-actions"><a class="button button-secondary" href="{{ url_for('admin.dashboard') }}">Back to admin</a></div>
 </section>
-<form class="panel form-panel management-controls-form" method="post">
-  <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-  <h2>Scoreboard</h2>
-  <p class="muted">The competition selector is hidden by default. Enable it when viewers should be able to switch between active competitions.</p>
-  <label class="checkbox-label">
-    <input type="checkbox" name="scoreboard_competition_selector_enabled" {% if scoreboard_competition_selector_enabled %}checked{% endif %}>
-    Show the active competition selector on the public scoreboard
-  </label>
-  <h2>Team score checks</h2>
-  <p class="muted">Hints suggest an area to investigate after a failed check without providing a complete fix.</p>
-  <label class="checkbox-label">
-    <input type="checkbox" name="score_check_hints_enabled" {% if score_check_hints_enabled %}checked{% endif %}>
-    Show recommended hints to teams when a score check fails
-  </label>
-  <div class="builder-actions"><button class="button button-primary" type="submit">Save controls</button></div>
-</form>
-<section class="section-block archived-boards">
-  <div class="section-heading"><div><p class="eyebrow">RETAINED SCOREBOARDS</p><h2>Archived boards</h2></div></div>
-  <p class="muted">Archived boards are hidden from all other menus and do not score. Restore a board here to return it to its previous status.</p>
-  <div class="table-wrap"><table>
-    <thead><tr><th>Scoreboard</th><th>Previous status</th><th>Teams</th><th>Checks</th><th>Rounds</th><th>Action</th></tr></thead>
-    <tbody>{% for board in archived_boards %}
-      <tr>
-        <td><strong>{{ board.name }}</strong></td>
-        <td>{{ (board.archived_status or board.status)|title }}</td>
-        <td>{{ board.teams_with_accounts|length }}</td>
-        <td>{{ board.services|length }}</td>
-        <td>{{ board.round_number }}</td>
-        <td><form method="post" action="{{ url_for('admin.unarchive_competition', competition_id=board.id) }}"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button class="button button-secondary button-small" type="submit">Restore</button></form></td>
-      </tr>
-    {% else %}<tr><td colspan="6" class="table-empty">No boards are archived.</td></tr>{% endfor %}</tbody>
-  </table></div>
-</section>
+<div class="management-controls-grid">
+  <div class="management-controls-scoreboard">
+    <form class="panel form-panel management-controls-form" method="post">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      <input type="hidden" name="action" value="save-controls">
+      <h2>Scoreboard</h2>
+      <p class="muted">The competition selector is hidden by default. Enable it when viewers should be able to switch between active competitions.</p>
+      <label class="checkbox-label">
+        <input type="checkbox" name="scoreboard_competition_selector_enabled" {% if scoreboard_competition_selector_enabled %}checked{% endif %}>
+        Show the active competition selector on the public scoreboard
+      </label>
+      <h2>Team score checks</h2>
+      <p class="muted">Hints suggest an area to investigate after a failed check without providing a complete fix.</p>
+      <label class="checkbox-label">
+        <input type="checkbox" name="score_check_hints_enabled" {% if score_check_hints_enabled %}checked{% endif %}>
+        Show recommended hints to teams when a score check fails
+      </label>
+      <div class="builder-actions"><button class="button button-primary" type="submit">Save controls</button></div>
+    </form>
+    <section class="section-block archived-boards">
+      <div class="section-heading"><div><p class="eyebrow">RETAINED SCOREBOARDS</p><h2>Archived boards</h2></div></div>
+      <p class="muted">Archived boards are hidden from all other menus and do not score. Restore a board here to return it to its previous status.</p>
+      <div class="table-wrap"><table>
+        <thead><tr><th>Scoreboard</th><th>Previous status</th><th>Teams</th><th>Checks</th><th>Rounds</th><th>Action</th></tr></thead>
+        <tbody>{% for board in archived_boards %}
+          <tr>
+            <td><strong>{{ board.name }}</strong></td>
+            <td>{{ (board.archived_status or board.status)|title }}</td>
+            <td>{{ board.teams_with_accounts|length }}</td>
+            <td>{{ board.services|length }}</td>
+            <td>{{ board.round_number }}</td>
+            <td><form method="post" action="{{ url_for('admin.unarchive_competition', competition_id=board.id) }}"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button class="button button-secondary button-small" type="submit">Restore</button></form></td>
+          </tr>
+        {% else %}<tr><td colspan="6" class="table-empty">No boards are archived.</td></tr>{% endfor %}</tbody>
+      </table></div>
+    </section>
+  </div>
+  <section class="management-controls-notifications">
+    <form class="panel form-panel management-controls-form" method="post">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      <p class="eyebrow">STORE NOTIFICATIONS</p>
+      <h2>Discord webhook</h2>
+      <p class="muted">Successful purchases post a role mention and the product/team names. The webhook URL is encrypted at rest and is never shown after saving. A test uses the URL in the field, or the saved URL if blank, without saving changes; sending it will ping the role.</p>
+      <p class="small-muted">
+        {% if discord_webhook_configured %}A webhook is configured. Leave the URL blank to keep it.{% else %}No webhook is configured yet.{% endif %}
+      </p>
+      <label for="discord_store_webhook_url">Discord webhook URL</label>
+      <input id="discord_store_webhook_url" name="discord_store_webhook_url" type="password" maxlength="500" autocomplete="new-password" placeholder="Leave blank to keep the current URL">
+      <label for="discord_store_role_id">Discord role ID to mention</label>
+      <input id="discord_store_role_id" name="discord_store_role_id" type="text" inputmode="numeric" pattern="[0-9]+" maxlength="32" value="{{ discord_role_id }}" placeholder="Numeric role ID">
+      <div class="builder-actions">
+        <button class="button button-primary" type="submit" name="action" value="save-discord-settings">Save Discord settings</button>
+        <button class="button button-secondary" type="submit" name="action" value="test-discord-settings">Send test message</button>
+      </div>
+    </form>
+  </section>
+</div>
 {% endblock %}

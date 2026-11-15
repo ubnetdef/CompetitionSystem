@@ -257,29 +257,32 @@ td strong { color: var(--ink); } td small { display: block; }
 .live-connection::before { content: ""; display: inline-block; width: 7px; height: 7px; margin-right: 6px; border-radius: 50%; background: #d7a336; }
 .live-connection.is-live::before { background: #18a884; }
 .live-connection.is-retrying::before { background: var(--danger); }
-.scoreboard-page .page-shell { width: min(1600px, calc(100% - 48px)); padding: 28px 0 42px; }
-.scoreboard-heading { margin: 0 0 18px; text-align: center; }
+.scoreboard-page .page-shell { width: calc(100% - 32px); padding: 28px 0 42px; }
+.scoreboard-heading { position: relative; margin: 0 0 18px; text-align: center; }
 .scoreboard-heading h1 { margin: 0; color: var(--navy); font-size: clamp(24px, 2.4vw, 34px); line-height: 1.15; }
 .scoreboard-heading::after { display: block; width: 64px; height: 3px; margin: 12px auto 0; border-radius: 2px; background: var(--accent); content: ""; }
 .scoreboard-selector { display: flex; justify-content: center; align-items: center; gap: 8px; margin: 0 0 16px; }
 .scoreboard-selector label { color: var(--muted); font-size: 11px; font-weight: 700; }
 .scoreboard-selector select { width: auto; min-width: 180px; padding: 6px 10px; }
+.scoreboard-tools { position: absolute; top: 0; right: 0; display: flex; justify-content: flex-end; margin: 0; }
 .scoreboard-table-wrap { width: 100%; overflow-x: auto; background: var(--surface); border: 1px solid var(--line); border-radius: 12px; box-shadow: var(--shadow); }
-.scoreboard-table { width: max-content; max-width: 100%; margin: 0 auto; table-layout: fixed; border-collapse: separate; border-spacing: 2px; }
+.scoreboard-table { width: 100%; max-width: none; margin: 0; table-layout: fixed; border-collapse: separate; border-spacing: 2px; }
 .scoreboard-table th, .scoreboard-table td { padding: 0; text-align: center; }
 .scoreboard-table th { color: #e4e9ed; background: var(--surface-raised); font-size: 10px; letter-spacing: 0; text-transform: none; white-space: normal; }
 .scoreboard-table td { color: #edf1f4; border-top: 0; }
-.scoreboard-table .sticky-team { width: clamp(100px, 10vw, 135px); min-width: clamp(100px, 10vw, 135px); padding-left: 9px; text-align: left; }
+.scoreboard-table .sticky-team { width: clamp(64px, 6.5vw, 80px); min-width: clamp(64px, 6.5vw, 80px); padding-left: 9px; text-align: left; }
 .scoreboard-table thead th { height: clamp(36px, 4.5vh, 48px); }
-.team-board-cell { white-space: nowrap; font-size: clamp(11px, .8vw, 13px); }
+.team-board-cell { white-space: normal; overflow-wrap: anywhere; font-size: clamp(11px, .8vw, 13px); line-height: 1.15; }
 .score-check-heading { width: clamp(48px, 4.7vw, 78px); min-width: clamp(48px, 4.7vw, 78px); text-align: center; }
 .score-check-heading span { display: block; color: var(--accent-hover); font-size: clamp(8px, .68vw, 11px); line-height: 1.05; overflow-wrap: anywhere; }
 .score-check-heading small { display: block; margin-top: 3px; color: #c0c8cf; font-size: clamp(8px, .58vw, 9px); line-height: 1; overflow-wrap: anywhere; }
-.score-result-cell { width: clamp(48px, 4.7vw, 78px); min-width: clamp(48px, 4.7vw, 78px); height: clamp(23px, 3.6vh, 34px); border: 1px solid rgba(0, 0, 0, .55); background: #68727b; }
+.score-result-cell { position: relative; width: clamp(48px, 4.7vw, 78px); min-width: clamp(48px, 4.7vw, 78px); height: clamp(23px, 3.6vh, 34px); border: 1px solid rgba(0, 0, 0, .55); background: #68727b; }
 .score-result-cell[data-result-status="pass"] { background: #249b08; }
 .score-result-cell[data-result-status="fail"] { background: #d4001e; }
 .score-result-cell[data-result-status="paused"] { background: #d6a52b; }
 .score-result-cell[data-result-status="unknown"] { background: #68727b; }
+.score-cell-address { display: none; position: absolute; inset: 2px; align-items: center; justify-content: center; overflow: hidden; padding: 1px 3px; border-radius: 3px; color: #fff; background: rgba(0, 0, 0, .42); font: 700 clamp(7px, .62vw, 10px)/1.1 ui-monospace, SFMono-Regular, Consolas, monospace; overflow-wrap: anywhere; }
+.scoreboard-table-wrap.show-addresses .score-cell-address { display: flex; }
 .scoreboard-empty-note { margin: 12px 0 0; text-align: center; color: var(--muted); font-size: 12px; }
 .scoreboard-no-competition { margin: auto; }
 .visually-hidden { position: absolute !important; width: 1px !important; height: 1px !important; padding: 0 !important; margin: -1px !important; overflow: hidden !important; clip: rect(0, 0, 0, 0) !important; white-space: nowrap !important; border: 0 !important; }
@@ -331,6 +334,9 @@ td strong { color: var(--ink); } td small { display: block; }
 .management-controls-link .section-heading h2 { font-size: 17px; }
 .management-controls-link > p { margin: 8px 0 0; font-size: 12px; }
 .management-controls-form { max-width: 700px; }
+.management-controls-grid { display: grid; grid-template-columns: minmax(0, 1.15fr) minmax(0, .85fr); align-items: start; gap: 18px; }
+.management-controls-grid > * { min-width: 0; }
+.management-controls-notifications { min-width: 0; }
 .team-field-access { margin: 18px 0; padding: 14px; border: 1px solid var(--line); border-radius: 8px; }
 .team-field-access legend { padding: 0 6px; color: var(--navy); font-size: 12px; font-weight: 800; }
 .team-field-access > p { font-size: 11px; line-height: 1.5; }
@@ -367,9 +373,12 @@ td strong { color: var(--ink); } td small { display: block; }
 .flash { padding: 12px 15px; border: 1px solid transparent; border-radius: 8px; font-size: 12px; line-height: 1.5; }
 .flash-success { color: var(--positive); background: var(--positive-surface); border-color: #315c4d; }
 .flash-error { color: var(--danger); background: var(--danger-surface); border-color: #704247; }
+.flash-warning { color: var(--warning); background: var(--warning-surface); border-color: #66552b; }
 .flash-info { color: #91c6ee; background: #263b4b; border-color: #3a566b; }
 
 @media (max-width: 800px) {
+  .management-controls-grid { grid-template-columns: 1fr; }
+  .management-controls-notifications .management-controls-form { max-width: none; }
   .topbar { padding: 0 20px; gap: 18px; flex-wrap: wrap; }
   .topbar nav { order: 3; width: 100%; gap: 17px; padding: 0 0 12px; }
   .topbar-account { margin-left: auto; }
@@ -410,7 +419,56 @@ td strong { color: var(--ink); } td small { display: block; }
 .legacy-box { margin-top: 1rem; padding: .75rem 1rem; border: 1px dashed var(--accent); border-radius: 8px; background: rgba(0, 204, 224, .06); }
 .legacy-box summary { cursor: pointer; font-weight: 600; }
 @media (max-width: 700px) {
-  .scoreboard-page .page-shell { width: calc(100% - 24px); padding: 22px 0; }
+  .scoreboard-page .page-shell { width: calc(100% - 16px); padding: 22px 0; }
   .scoreboard-table { max-width: none; }
   .scoreboard-table-wrap { border-radius: 8px; }
+}
+
+.lifecycle-tools { scroll-margin-top: 85px; }
+.lifecycle-control-grid { grid-template-columns: minmax(0, 1fr) minmax(0, 1.15fr); gap: 12px; }
+.lifecycle-control-grid > .panel, .lifecycle-score-actions .form-panel { padding: 18px; }
+.lifecycle-team-panel h3, .lifecycle-score-actions h3, .lifecycle-adjustment-history h3 { margin: 0; font-size: 16px; }
+.lifecycle-team-panel > .small-muted { margin: -4px 0 14px; font-size: 11px; line-height: 1.6; }
+.lifecycle-team-panel form { margin: 0; }
+.lifecycle-score-actions { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+.lifecycle-score-actions .form-panel { min-width: 0; }
+.lifecycle-score-actions .form-panel > p:not(.eyebrow) { margin: -7px 0 12px; font-size: 11px; line-height: 1.6; }
+.lifecycle-score-actions .form-panel > .button { margin-top: 15px; }
+.lifecycle-adjustment-history { margin-top: 16px; }
+.lifecycle-adjustment-history .section-heading { align-items: center; }
+.lifecycle-adjustment-history td { overflow-wrap: anywhere; }
+.transaction-maintenance-panel { padding: 18px; }
+.transaction-maintenance-panel > p { max-width: 850px; margin: 0 0 15px; line-height: 1.6; }
+.transaction-clear-actions { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.transaction-clear-actions form { display: flex; align-items: center; gap: 8px; margin: 0; }
+.transaction-clear-actions select { width: auto; min-width: 220px; }
+.transaction-clear-review { max-width: 900px; margin: 0 auto; }
+.transaction-clear-review > h2 { margin: 0 0 18px; font-size: 22px; }
+.transaction-clear-stats { grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; }
+.transaction-clear-stats .stat-card { padding: 13px; }
+.transaction-clear-stats .stat-card span { font-size: 10px; line-height: 1.4; }
+.transaction-clear-stats .stat-card strong { margin: 7px 0 0; font-size: 24px; }
+.callout-warning { margin: 18px 0; padding: 14px 16px; color: var(--warning); background: var(--warning-surface); border: 1px solid #66552b; border-radius: 8px; font-size: 12px; line-height: 1.6; }
+.callout-warning ul { margin: 8px 0 0; padding-left: 20px; color: var(--ink); }
+.transaction-clear-confirm { margin-top: 18px; padding-top: 16px; border-top: 1px solid var(--line); }
+.transaction-clear-confirm > .checkbox-label { align-items: flex-start; line-height: 1.5; }
+.transaction-clear-confirm .builder-actions { justify-content: space-between; }
+.bank-operation-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: start; gap: 14px; }
+.bank-operation-grid .form-panel { min-width: 0; padding: 18px; }
+.bank-operation-grid .form-panel h2 { margin-bottom: 12px; }
+.bank-operation-grid .form-panel > p:not(.eyebrow) { margin-top: 0; font-size: 11px; line-height: 1.55; }
+.bank-operation-grid .check-payout-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px 12px; margin: 14px 0; }
+.bank-operation-grid .check-payout-grid label { margin: 0 0 5px; font-size: 10px; }
+
+@media (max-width: 900px) {
+  .lifecycle-control-grid { grid-template-columns: 1fr; }
+  .bank-operation-grid { grid-template-columns: 1fr; }
+  .transaction-clear-stats { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@media (max-width: 600px) {
+  .lifecycle-score-actions { grid-template-columns: 1fr; }
+  .transaction-clear-actions, .transaction-clear-actions form { align-items: stretch; flex-direction: column; }
+  .transaction-clear-actions select { width: 100%; }
+  .transaction-clear-stats { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .transaction-clear-confirm .builder-actions { align-items: stretch; flex-direction: column; }
 }

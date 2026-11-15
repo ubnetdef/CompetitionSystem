@@ -7,12 +7,35 @@
   const table = board.querySelector(".scoreboard-table");
   const head = table.querySelector("thead");
   const body = board.querySelector(".scoreboard-table tbody");
+  const addressToggle = board.parentElement.querySelector("[data-toggle-addresses]");
   const url = board.dataset.liveUrl;
   const pollMilliseconds = Number(board.dataset.pollMs) || 5000;
   let etag = null;
   let timer = null;
   let requestInFlight = false;
   let failureLogged = false;
+  let addressesVisible = false;
+
+  if (addressToggle) {
+    addressToggle.addEventListener("click", () => {
+      addressesVisible = !addressesVisible;
+      addressToggle.textContent = addressesVisible
+        ? "Hide Addresses"
+        : "Show Addresses";
+      addressToggle.setAttribute("aria-pressed", String(addressesVisible));
+      board.classList.toggle("show-addresses", addressesVisible);
+      board.querySelectorAll(".score-result-cell").forEach((cell) => {
+        const statusLabel = cell.dataset.statusLabel || "";
+        const address = cell.dataset.hostAddress || "unavailable";
+        cell.setAttribute(
+          "aria-label",
+          addressesVisible
+            ? `${statusLabel}; host address ${address}`
+            : statusLabel,
+        );
+      });
+    });
+  }
 
   function setConnectionState(message, connected) {
     statusElement.textContent = message;
@@ -82,12 +105,28 @@
                   ? "No completed result yet"
                   : "Check is disabled";
         cell.dataset.resultStatus = value;
+        cell.dataset.statusLabel = label;
         cell.setAttribute("aria-label", label);
         cell.title = label;
         const status = document.createElement("span");
         status.className = "visually-hidden";
         status.textContent = value;
         cell.append(status);
+        if (addressToggle) {
+          const address = document.createElement("span");
+          address.className = "score-cell-address";
+          const hostAddress =
+            team.addresses?.[service.host_group_id] ?? "";
+          cell.dataset.hostAddress = hostAddress;
+          address.textContent = hostAddress || "—";
+          if (addressesVisible) {
+            cell.setAttribute(
+              "aria-label",
+              `${label}; host address ${hostAddress || "unavailable"}`,
+            );
+          }
+          cell.append(address);
+        }
         row.append(cell);
       });
 

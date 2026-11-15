@@ -1,11 +1,11 @@
 from flask import Blueprint, jsonify
 from flask_login import current_user, login_required
-from sqlalchemy import func
 
 from .bank import balance_for
 from .extensions import db
-from .models import Competition, ScoreResult, ScoreRound, Team
+from .models import Competition, Team, competition_teams
 from .security import team_required
+from .scores import score_totals_by_team
 
 api_bp = Blueprint("api", __name__, url_prefix="/api/v1")
 
@@ -41,27 +41,25 @@ def competition_scoreboard(competition_id):
     ):
         return jsonify(error="Competition not found or not publicly available."), 404
 
-    standings = (
-        db.session.query(
-            Team.id,
-            Team.name,
-            func.coalesce(func.sum(ScoreResult.points), 0).label("points"),
+    hidden_team_ids = {
+        team_id
+        for (team_id,) in db.session.query(competition_teams.c.team_id).filter(
+            competition_teams.c.competition_id == competition.id,
+            competition_teams.c.hidden_from_scoreboard.is_(True),
         )
-        .join(ScoreResult, ScoreResult.team_id == Team.id)
-        .join(ScoreRound, ScoreResult.round_id == ScoreRound.id)
-        .filter(
-            ScoreRound.competition_id == competition.id,
-            Team.user.has(),
-        )
-        .group_by(Team.id, Team.name)
-        .order_by(func.sum(ScoreResult.points).desc(), Team.name.asc())
-        .all()
-    )
+    }
+    score_totals = score_totals_by_team(competition.id)
+    standings = [
+        (team.name, score_totals.get(team.id, 0))
+        for team in competition.teams_with_accounts
+        if team.id not in hidden_team_ids and team.id in score_totals
+    ]
+    standings.sort(key=lambda row: (-row[1], row[0].casefold()))
     return jsonify(
         competition={"id": competition.id, "name": competition.name},
         standings=[
             {"rank": rank, "team": name, "points": points}
-            for rank, (_, name, points) in enumerate(standings, start=1)
+            for rank, (name, points) in enumerate(standings, start=1)
         ],
     )
 

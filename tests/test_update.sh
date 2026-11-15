@@ -75,6 +75,7 @@ export SUDO_USER=root
 bash "$PROJECT_DIR/scripts/update.sh" > "$TEMP_DIR/update.out"
 grep -Fq "test-postgres-dump" "$TEMP_DIR"/backups/competition-before-update-*.dump
 grep -Fq "Database backup:" "$TEMP_DIR/update.out"
+grep -Fq "Discord store settings saved in Admin > Management Controls" "$TEMP_DIR/update.out"
 cmp "$PROJECT_DIR/.env" "$TEMP_DIR/env.expected"
 grep -Fq "git -C $PROJECT_DIR pull --ff-only" "$LOG"
 grep -Fq "docker compose exec -T database pg_dump -Fc -U competition -d competition" "$LOG"

@@ -190,6 +190,8 @@ SESSION_COOKIE_SECURE=false
 SCORING_THREADS=64
 SCORING_TICK_SECONDS=5
 DEFAULT_PAYOUT_PER_POINT=10
+DISCORD_STORE_WEBHOOK_URL=
+DISCORD_STORE_ROLE_ID=
 EOF
   chmod 600 .env
   echo "Created .env with generated secrets. Keep this file private and backed up."
@@ -337,4 +339,9 @@ fi
 cat <<EOF
 Once the preview is accepted and DNS/ports 80 and 443 are ready, follow the
 "Public deployment and cutover" instructions in README.md.
+
+Store purchase notifications can be configured later in Admin > Management
+Controls. Discord settings are optional during setup; webhook URLs configured
+there are encrypted in the database. DISCORD_STORE_WEBHOOK_URL and
+DISCORD_STORE_ROLE_ID in .env remain available as optional fallbacks.
 EOF

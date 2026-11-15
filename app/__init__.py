@@ -10,6 +10,10 @@ from sqlalchemy import text
 from werkzeug.middleware.proxy_fix import ProxyFix
 
 from .extensions import db, login_manager
+from .discord_webhooks import (
+    validate_discord_role_id,
+    validate_discord_webhook_url,
+)
 from .utils import format_dollars
 
 csrf = CSRFProtect()
@@ -43,6 +47,10 @@ def create_app(test_config=None):
         DEFAULT_PAYOUT_PER_POINT=Decimal(
             os.environ.get("DEFAULT_PAYOUT_PER_POINT", "10")
         ),
+        DISCORD_STORE_WEBHOOK_URL=os.environ.get(
+            "DISCORD_STORE_WEBHOOK_URL", ""
+        ).strip(),
+        DISCORD_STORE_ROLE_ID=os.environ.get("DISCORD_STORE_ROLE_ID", "").strip(),
         ENGINE_DOMAIN=os.environ.get("ENGINE_DOMAIN", "engine.example.org"),
         BANK_DOMAIN=os.environ.get("BANK_DOMAIN", "bank.example.org"),
         STORE_DOMAIN=os.environ.get("STORE_DOMAIN", "store.example.org"),
@@ -50,6 +58,13 @@ def create_app(test_config=None):
     )
     if test_config:
         app.config.update(test_config)
+
+    webhook_url = app.config["DISCORD_STORE_WEBHOOK_URL"]
+    role_id = app.config["DISCORD_STORE_ROLE_ID"]
+    if webhook_url:
+        validate_discord_webhook_url(webhook_url)
+    if role_id:
+        validate_discord_role_id(role_id)
 
     try:
         default_payout = Decimal(str(app.config["DEFAULT_PAYOUT_PER_POINT"]))

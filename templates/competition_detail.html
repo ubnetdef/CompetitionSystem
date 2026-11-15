@@ -13,6 +13,93 @@
     <button class="button button-primary" type="submit">Update status</button>
   </form>
 </section>
+<section class="section-block lifecycle-tools">
+  <div class="section-heading">
+    <div><p class="eyebrow">LIFECYCLE CONTROLS</p><h2>Team visibility and score adjustments</h2></div>
+  </div>
+  <div class="split-layout lifecycle-control-grid">
+    <section class="panel lifecycle-team-panel">
+      <div class="section-heading"><div><p class="eyebrow">PUBLIC SCOREBOARD</p><h3>Team visibility</h3></div></div>
+      <p class="small-muted">Hidden teams continue to be checked and earn points and bank rewards; they are omitted from public scoreboard views.</p>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>Team</th><th>Visibility</th><th></th></tr></thead>
+          <tbody>
+            {% for row in lifecycle_teams %}
+              <tr>
+                <td>{{ row.name }}</td>
+                <td>{{ "Hidden" if row.hidden else "Visible" }}</td>
+                <td>
+                  <form method="post">
+                    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                    <input type="hidden" name="action" value="team-visibility">
+                    <input type="hidden" name="team_id" value="{{ row.team.id }}">
+                    <input type="hidden" name="visibility" value="{{ 'show' if row.hidden else 'hide' }}">
+                    <button class="button button-secondary button-small" type="submit">{{ "Show" if row.hidden else "Hide" }}</button>
+                  </form>
+                </td>
+              </tr>
+            {% else %}
+              <tr><td colspan="3" class="table-empty">Enroll a team to manage scoreboard visibility.</td></tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    </section>
+    <div class="lifecycle-score-actions">
+      <form class="panel form-panel" method="post" onsubmit="return confirm('Reset the selected score total to zero? Historic checks and bank transactions will remain unchanged.');">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <input type="hidden" name="action" value="reset-scores">
+        <p class="eyebrow">SCORE RESET</p><h3>Reset scores</h3>
+        <p class="small-muted">Resets current scoreboard totals using an auditable adjustment. It does not erase check history or change bank balances.</p>
+        <label for="reset_team_id">Team</label>
+        <select id="reset_team_id" name="team_id" required>
+          <option value="all">All enrolled teams</option>
+          {% for row in lifecycle_teams %}<option value="{{ row.team.id }}">{{ row.name }} · {{ row.score }} points</option>{% endfor %}
+        </select>
+        <label for="reset_reason">Reason</label>
+        <input id="reset_reason" name="reason" maxlength="255" required placeholder="Reason for resetting the score">
+        <button class="button button-danger" type="submit">Reset selected score(s)</button>
+      </form>
+      <form class="panel form-panel" method="post">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <input type="hidden" name="action" value="award-bonus">
+        <p class="eyebrow">MANUAL ADJUSTMENT</p><h3>Award bonus points</h3>
+        <p class="small-muted">For scoring issues outside a team's control. Bonus points affect standings only; no bank credit is issued.</p>
+        <label for="bonus_team_id">Team</label>
+        <select id="bonus_team_id" name="team_id" required>
+          {% for row in lifecycle_teams %}<option value="{{ row.team.id }}">{{ row.name }}</option>{% endfor %}
+        </select>
+        <div class="form-row">
+          <div><label for="bonus_points">Bonus points</label><input id="bonus_points" name="points" type="number" min="1" max="1000000" step="1" required></div>
+          <div><label for="bonus_reason">Reason</label><input id="bonus_reason" name="reason" maxlength="255" required placeholder="Why is this bonus awarded?"></div>
+        </div>
+        <button class="button button-primary" type="submit" {% if not lifecycle_teams %}disabled{% endif %}>Award bonus</button>
+      </form>
+    </div>
+  </div>
+  <section class="panel lifecycle-adjustment-history">
+    <div class="section-heading"><div><p class="eyebrow">AUDIT HISTORY</p><h3>Recent score adjustments</h3></div></div>
+    <div class="table-wrap">
+      <table>
+        <thead><tr><th>Date</th><th>Team</th><th>Adjustment</th><th>Reason</th><th>Recorded by</th></tr></thead>
+        <tbody>
+          {% for adjustment in score_adjustments %}
+            <tr>
+              <td>{{ adjustment.created_at.strftime("%Y-%m-%d %H:%M UTC") }}</td>
+              <td>{{ adjustment.team.name }}</td>
+              <td class="{{ 'positive' if adjustment.amount > 0 else 'negative' }}">{{ "+" if adjustment.amount > 0 else "" }}{{ adjustment.amount }} points · {{ adjustment.kind }}</td>
+              <td>{{ adjustment.reason }}</td>
+              <td>{{ adjustment.created_by.username if adjustment.created_by else "System" }}</td>
+            </tr>
+          {% else %}
+            <tr><td colspan="5" class="table-empty">No manual score adjustments recorded.</td></tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </section>
+</section>
 <section class="split-layout section-block competition-setup-layout">
   <div class="competition-setup-column">
     <form class="panel form-panel" method="post">

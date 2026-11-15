@@ -14,7 +14,16 @@ from .check_catalog import (
     TEAM_CREDENTIAL_CHECK_TYPES,
     TEAM_EDITABLE_CREDENTIAL_FIELDS,
 )
-from .check_secrets import decrypt_credentials, encrypt_credentials
+from .check_secrets import (
+    decrypt_credentials,
+    encrypt_credentials,
+    encrypt_secret,
+)
+from .discord_webhooks import (
+    resolve_store_discord_configuration,
+    send_discord_test_message,
+    validate_discord_configuration,
+)
 from .extensions import db
 from .models import (
     BankTransaction,
@@ -23,6 +32,7 @@ from .models import (
     HostGroup,
     IPTemplate,
     Order,
+    ScoreAdjustment,
     ScoreRound,
     ScoreResult,
     Service,
@@ -31,8 +41,10 @@ from .models import (
     Team,
     TeamServiceConfig,
     User,
+    competition_teams,
 )
 from .security import roles_required
+from .scores import score_totals_by_team
 from .utils import parse_amount, valid_address_ranges, valid_host
 
 admin_bp = Blueprint("admin", __name__)
@@ -75,18 +87,74 @@ def dashboard():
 def management_controls():
     settings = db.session.get(PlatformSetting, 1)
     if request.method == "POST":
-        if settings is None:
-            settings = PlatformSetting(id=1)
-            db.session.add(settings)
-        settings.scoreboard_competition_selector_enabled = (
-            request.form.get("scoreboard_competition_selector_enabled") == "on"
-        )
-        settings.score_check_hints_enabled = (
-            request.form.get("score_check_hints_enabled") == "on"
-        )
-        db.session.commit()
-        flash("Management controls saved.", "success")
+        action = request.form.get("action", "save-controls")
+        if action == "save-controls":
+            if settings is None:
+                settings = PlatformSetting(id=1)
+                db.session.add(settings)
+            settings.scoreboard_competition_selector_enabled = (
+                request.form.get("scoreboard_competition_selector_enabled") == "on"
+            )
+            settings.score_check_hints_enabled = (
+                request.form.get("score_check_hints_enabled") == "on"
+            )
+            db.session.commit()
+            flash("Management controls saved.", "success")
+        elif action == "save-discord-settings":
+            submitted_url = request.form.get("discord_store_webhook_url", "").strip()
+            submitted_role_id = request.form.get("discord_store_role_id", "").strip()
+            try:
+                current_url, current_role_id = resolve_store_discord_configuration(
+                    settings
+                )
+                validate_discord_configuration(
+                    submitted_url or current_url,
+                    submitted_role_id or current_role_id,
+                )
+                encrypted_url = (
+                    encrypt_secret(submitted_url) if submitted_url else None
+                )
+            except ValueError as error:
+                db.session.rollback()
+                flash(str(error), "error")
+            else:
+                if settings is None:
+                    settings = PlatformSetting(id=1)
+                    db.session.add(settings)
+                if encrypted_url is not None:
+                    settings.discord_store_webhook_encrypted = encrypted_url
+                if submitted_role_id:
+                    settings.discord_store_role_id = submitted_role_id
+                db.session.commit()
+                flash("Discord store settings saved.", "success")
+        elif action == "test-discord-settings":
+            submitted_url = request.form.get("discord_store_webhook_url", "").strip()
+            submitted_role_id = request.form.get("discord_store_role_id", "").strip()
+            try:
+                current_url, current_role_id = resolve_store_discord_configuration(
+                    settings
+                )
+                webhook_url = submitted_url or current_url
+                role_id = submitted_role_id or current_role_id
+                validate_discord_configuration(webhook_url, role_id)
+            except ValueError as error:
+                flash(str(error), "error")
+            else:
+                if send_discord_test_message(webhook_url, role_id):
+                    flash("Discord test message sent.", "success")
+                else:
+                    flash(
+                        "Discord test message could not be sent. Check the application logs.",
+                        "error",
+                    )
+        else:
+            flash("Choose a valid management-controls action.", "error")
         return redirect(url_for("admin.management_controls"))
+    effective_role_id = (
+        settings.discord_store_role_id
+        if settings and settings.discord_store_role_id
+        else current_app.config.get("DISCORD_STORE_ROLE_ID", "")
+    )
     return render_template(
         "management_controls.html",
         scoreboard_competition_selector_enabled=bool(
@@ -95,6 +163,11 @@ def management_controls():
         score_check_hints_enabled=bool(
             settings and settings.score_check_hints_enabled
         ),
+        discord_webhook_configured=bool(
+            (settings and settings.discord_store_webhook_encrypted)
+            or current_app.config.get("DISCORD_STORE_WEBHOOK_URL")
+        ),
+        discord_role_id=effective_role_id,
         archived_boards=Competition.query.filter_by(is_archived=True)
         .order_by(Competition.created_at.desc())
         .all(),
@@ -1194,6 +1267,12 @@ def competition_detail(competition_id):
                 _update_service(competition, service)
         elif action == "status":
             _update_status(competition)
+        elif action == "team-visibility":
+            _set_team_visibility(competition)
+        elif action == "reset-scores":
+            _reset_scores(competition)
+        elif action == "award-bonus":
+            _award_bonus_points(competition)
         else:
             flash("Unknown competition action.", "error")
         if request.form.get("return_to_builder") == "1":
@@ -1227,19 +1306,28 @@ def competition_detail(competition_id):
         else Team.query.filter(Team.user.has()).order_by(Team.name).all()
     )
     rounds = ScoreRound.query.filter_by(competition_id=competition.id).order_by(ScoreRound.number.desc()).limit(20).all()
-    standings = (
-        db.session.query(
-            Team.name,
-            func.coalesce(func.sum(ScoreResult.points), 0).label("score"),
+    hidden_team_ids = {
+        team_id
+        for (team_id,) in db.session.query(competition_teams.c.team_id).filter(
+            competition_teams.c.competition_id == competition.id,
+            competition_teams.c.hidden_from_scoreboard.is_(True),
         )
-        .join(ScoreResult, ScoreResult.team_id == Team.id)
-        .join(ScoreRound, ScoreResult.round_id == ScoreRound.id)
-        .filter(
-            ScoreRound.competition_id == competition.id,
-            Team.user.has(),
-        )
-        .group_by(Team.id, Team.name)
-        .order_by(func.sum(ScoreResult.points).desc(), Team.name.asc())
+    }
+    score_totals = score_totals_by_team(competition.id)
+    standings = [
+        {
+            "team": team,
+            "name": team.name,
+            "score": score_totals.get(team.id, 0),
+            "hidden": team.id in hidden_team_ids,
+        }
+        for team in teams
+    ]
+    standings.sort(key=lambda row: (-row["score"], row["name"].casefold()))
+    adjustments = (
+        ScoreAdjustment.query.filter_by(competition_id=competition.id)
+        .order_by(ScoreAdjustment.created_at.desc(), ScoreAdjustment.id.desc())
+        .limit(10)
         .all()
     )
     return render_template(
@@ -1248,6 +1336,8 @@ def competition_detail(competition_id):
         available_teams=available_teams,
         rounds=rounds,
         standings=standings,
+        lifecycle_teams=standings,
+        score_adjustments=adjustments,
         check_catalog=CHECK_CATALOG,
         team_credential_check_types=TEAM_CREDENTIAL_CHECK_TYPES,
         editing_service=editing_service,
@@ -1870,6 +1960,117 @@ def _update_status(competition, status=None):
         competition.next_round_at = None
     db.session.commit()
     flash(f"Competition status changed to {status}.", "success")
+
+
+def _set_team_visibility(competition):
+    team_id = request.form.get("team_id", type=int)
+    visibility = request.form.get("visibility", "")
+    team_ids = {team.id for team in competition.teams_with_accounts}
+    if team_id not in team_ids:
+        flash("That team is not enrolled in this competition.", "error")
+        return
+    if visibility not in {"hide", "show"}:
+        flash("Choose whether the team should be hidden or shown.", "error")
+        return
+
+    db.session.execute(
+        competition_teams.update()
+        .where(
+            competition_teams.c.competition_id == competition.id,
+            competition_teams.c.team_id == team_id,
+        )
+        .values(hidden_from_scoreboard=visibility == "hide")
+    )
+    db.session.commit()
+    team = next(team for team in competition.teams if team.id == team_id)
+    flash(
+        f"'{team.name}' is now {'hidden from' if visibility == 'hide' else 'visible on'} the public scoreboard. Scoring continues normally.",
+        "success",
+    )
+
+
+def _reset_scores(competition):
+    target = request.form.get("team_id", "")
+    reason = request.form.get("reason", "").strip()
+    if not reason or len(reason) > 255:
+        flash("Enter a score reset reason between 1 and 255 characters.", "error")
+        return
+
+    enrolled_teams = competition.teams_with_accounts
+    if target == "all":
+        teams = enrolled_teams
+    else:
+        team_id = request.form.get("team_id", type=int)
+        teams = [team for team in enrolled_teams if team.id == team_id]
+        if not teams:
+            flash("Choose a team enrolled in this competition.", "error")
+            return
+
+    totals = score_totals_by_team(competition.id)
+    adjustments = [
+        ScoreAdjustment(
+            competition_id=competition.id,
+            team_id=team.id,
+            amount=-totals.get(team.id, 0),
+            kind="reset",
+            reason=reason,
+            created_by_id=current_user.id,
+        )
+        for team in teams
+        if totals.get(team.id, 0)
+    ]
+    if not adjustments:
+        flash("The selected team scores are already zero.", "info")
+        return
+
+    db.session.add_all(adjustments)
+    db.session.commit()
+    if target == "all":
+        flash(
+            f"Reset scores to zero for {len(adjustments)} team(s). Scoring history and bank transactions were preserved.",
+            "success",
+        )
+    else:
+        flash(
+            f"Reset '{teams[0].name}' to zero points. Scoring history and bank transactions were preserved.",
+            "success",
+        )
+
+
+def _award_bonus_points(competition):
+    team_id = request.form.get("team_id", type=int)
+    reason = request.form.get("reason", "").strip()
+    try:
+        points = int(request.form.get("points", ""))
+    except (TypeError, ValueError):
+        points = 0
+
+    team = next(
+        (team for team in competition.teams_with_accounts if team.id == team_id),
+        None,
+    )
+    if team is None:
+        flash("Choose a team enrolled in this competition.", "error")
+    elif points < 1 or points > 1_000_000:
+        flash("Bonus points must be a whole number from 1 to 1,000,000.", "error")
+    elif not reason or len(reason) > 255:
+        flash("Enter a bonus reason between 1 and 255 characters.", "error")
+    else:
+        db.session.add(
+            ScoreAdjustment(
+                competition_id=competition.id,
+                team_id=team.id,
+                amount=points,
+                kind="bonus",
+                reason=reason,
+                created_by_id=current_user.id,
+            )
+        )
+        db.session.commit()
+        flash(
+            f"Awarded {points} bonus point(s) to '{team.name}'. Bank balances were not changed.",
+            "success",
+        )
 
 
 def _is_admin():

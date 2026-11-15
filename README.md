@@ -6,6 +6,7 @@ An integrated rebuild of the ScoreTrak engine, simulated banking, and competitio
 
 - **Flask/Python application:** one web app, rendered with server-side templates, separated into Engine, Bank, Store, and Admin areas.
 - **Shared team login:** one organizer-created account per team, shared across the sites. Administrators have full access; organizers manage competitions and the store; bank operators manage the bank and store; team accounts access their own bank and store activity.
+- **Discord store notifications:** a configured Discord webhook receives a role-ping message after each successful shop purchase. Configure the webhook and numeric role ID in Admin → Management Controls; the URL is encrypted in the database. Optional `.env` values can be used as fallbacks. A notification failure does not undo an order and is reported to the purchaser and application logs.
 - **PostgreSQL:** persistent application and transaction data. New installs start empty.
 - **PostgreSQL-backed scoring queue:** competition schedules and queued rounds are stored in the application database; Redis and a separate message broker are not used.
 - **Containerized scoring workers:** workers poll PostgreSQL for due competitions and queued rounds. Database row locks prevent multiple workers from claiming the same round, and worker containers can be scaled with Docker Compose. Each worker processes one round at a time and runs up to `SCORING_THREADS` service probes concurrently. Supported checks include HTTP/HTTPS, DNS, ICMP PING, SSH and WinRM authentication, LDAPS search, MySQL health, and read-only FTPS. Credentials are encrypted at rest with a dedicated `CHECK_CREDENTIAL_KEY`.
@@ -33,6 +34,8 @@ The setup script targets **Ubuntu Server 24.04** and checks for Docker, Docker C
    ```
 
    Then open `http://127.0.0.1:8080`.
+
+Discord store notifications are optional during setup. After creating the administrator, configure the webhook URL and numeric role ID in **Admin → Management Controls**. The webhook URL is encrypted in the database using `CHECK_CREDENTIAL_KEY`; keep that key backed up with `.env`. Alternatively, `DISCORD_STORE_WEBHOOK_URL` and `DISCORD_STORE_ROLE_ID` in `.env` can provide fallback values.
 
 The default preview deliberately avoids public ports 80/443 so it can be evaluated on the same VM without displacing the current system. `.env` contains database, signing, and check-credential encryption secrets; keep it private and back it up securely. The installer refuses to start if the credential-encryption key is not exactly 64 hexadecimal characters or if Docker Compose cannot resolve its required settings.
 
@@ -97,9 +100,13 @@ Caddy obtains and renews TLS certificates for the configured site hostnames. The
 4. Activate the competition. Scoring workers schedule rounds at the configured interval, claim queued rounds from PostgreSQL, execute checks concurrently, and deposit whole-dollar payouts. If workers are stopped, scoring pauses; after restart, workers resume from the competition's due schedule. A round already claimed by a worker that exits unexpectedly is not automatically reclaimed.
 5. Add and publish store items. Team purchases use simulated US dollars, produce ledger transactions, and remain pending until an administrator, bank operator, or organizer completes or refunds the order.
 
+Configure Discord store notices in **Admin → Management Controls** by entering the channel's HTTPS Discord webhook URL and the numeric role ID to mention. The URL is encrypted in the database with `CHECK_CREDENTIAL_KEY` and never shown again after saving. The test button sends a role-pinging test message without saving unsaved values. Alternatively, `DISCORD_STORE_WEBHOOK_URL` and `DISCORD_STORE_ROLE_ID` can be set in `.env` as fallback settings; keep the webhook URL private and out of source control, then recreate the web service after changing environment values. A purchase notification is attempted after its order is committed; if Discord is unavailable, the order remains saved and the purchaser sees a warning.
+
 All bank and store amounts are whole US dollars; cents are not accepted. Bank operators and administrators can add or remove funds for one team or all teams, set balances, or reset balances to zero. They can also configure global whole-dollar uptime rewards for each check type; each passing team/service result earns its reward once per scoring round, in addition to the competition's dollars-per-point payout. Failed checks earn no uptime reward. Set/reset actions are recorded as balancing transactions so the ledger history remains intact. Bank accounts, transactions, store items, and orders include search/filter controls; transaction details show staff attribution and related store or scoring information where available. Bank operators can manage bank and store workflows, organizers can manage competitions and the store, and administrators can access all areas.
 
 Administrators and organizers can rename accounts from **Accounts and teams**. Removing a team account permanently deletes its linked team, host assignments, check settings, scoring results, bank transactions, and store orders; staff audit references to a removed staff account are cleared. Scoreboards can be archived from the scoreboard list. Archiving pauses an active scoreboard, hides it from other menus, and retains its configuration and history; archived boards can only be viewed and restored under **Management Controls → Archived boards**. Restoring an active board resumes scoring.
+
+On a scoreboard's **Lifecycle** panel, organizers and administrators can hide a team from the public scoreboard (scoring and payouts continue), award reasoned bonus points, or reset one team's or all teams' current totals. Score resets and bonuses are stored as auditable adjustments; check history and bank transactions remain unchanged. In **Bank operations → Clear transactions**, authorized bank staff can review clearing all transactions, one team's transactions, or transactions matching the ledger filters. A separate confirmation screen explains the impact; linked store orders are marked refunded and limited stock is restored, while score results are retained. Clearing transactions permanently removes the selected ledger entries and recalculates balances.
 
 The first administrator can also be created later with:
 
@@ -168,7 +175,7 @@ docker compose up --build
 
 The first run applies database migrations. Create an administrator with `docker compose exec web flask --app app:create_app bootstrap-admin`. No test data or default users are seeded. Redis is not required.
 
-On an installed Git checkout, apply updates with `sudo bash scripts/update.sh`. The updater requires a clean working tree, an untracked `.env`, and a fast-forwardable branch; it preserves `.env` and all Docker volumes, backs up PostgreSQL before app migrations, and checks web and worker readiness. Backups are retained under `~/competition-backups/updates` for the checkout owner. It does not run `docker compose down`, remove volumes, or remove orphaned containers.
+On an installed Git checkout, apply updates with `sudo bash scripts/update.sh`. The updater requires a clean working tree, an untracked `.env`, and a fast-forwardable branch; it preserves `.env` and all Docker volumes, backs up PostgreSQL before app migrations, and checks web and worker readiness. Settings saved in Management Controls, including the encrypted Discord webhook, remain in the database and do not need to be re-entered after an update. Backups are retained under `~/competition-backups/updates` for the checkout owner. It does not run `docker compose down`, remove volumes, or remove orphaned containers.
 
 Run the platform tests in the application image (the repository is mounted only to provide the test files):
 

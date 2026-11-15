@@ -6,8 +6,17 @@ from flask_login import current_user, login_required
 from sqlalchemy import String, func, or_
 
 from .bank import balance_for
+from .discord_webhooks import send_store_purchase_notification
 from .extensions import db
-from .models import BankTransaction, Order, OrderAnswer, Product, ProductQuestion, Team
+from .models import (
+    BankTransaction,
+    Order,
+    OrderAnswer,
+    PlatformSetting,
+    Product,
+    ProductQuestion,
+    Team,
+)
 from .security import roles_required, team_required
 from .utils import parse_amount, parse_local_datetime
 
@@ -277,7 +286,19 @@ def purchase(product_id):
     if product.stock_count is not None:
         product.stock_count -= quantity
     db.session.commit()
+    notification_sent = send_store_purchase_notification(
+        settings=db.session.get(PlatformSetting, 1),
+        order_id=order.id,
+        product_name=product.name,
+        team_name=team.name,
+    )
     flash(f"Order #{order.id} placed. An organizer will update its fulfillment status.", "success")
+    if notification_sent is False:
+        flash(
+            "Discord purchase notification could not be sent. The order was saved; "
+            "please contact an organizer.",
+            "warning",
+        )
     return redirect(url_for("store.orders"))
 
 

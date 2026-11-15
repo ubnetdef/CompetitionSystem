@@ -1,0 +1,61 @@
+{% extends "base.html" %}
+{% block title %}Review transaction clearing · UBNETDEF{% endblock %}
+{% block content %}
+<section class="page-heading">
+  <p class="eyebrow">BANK CONTROLS · REVIEW REQUIRED</p>
+  <h1>Review transaction clearing</h1>
+  <p>Check the impact carefully. The selected ledger entries will be permanently removed after confirmation.</p>
+</section>
+
+<section class="panel transaction-clear-review">
+  <p class="eyebrow">SELECTION</p>
+  <h2>{% if scope == "all" %}All team accounts{% elif scope == "team" %}{{ team.name if team else "Selected team" }}{% else %}Transactions matching the current ledger filters{% endif %}</h2>
+  <div class="stat-grid transaction-clear-stats">
+    <article class="stat-card"><span>Transactions to remove</span><strong>{{ transactions|length }}</strong></article>
+    <article class="stat-card"><span>Team accounts affected</span><strong>{{ affected_team_count }}</strong></article>
+    <article class="stat-card"><span>Linked store orders</span><strong>{{ linked_order_count }}</strong></article>
+    <article class="stat-card"><span>Limited stock to return</span><strong>{{ restock_units }}</strong></article>
+  </div>
+  <div class="callout-warning transaction-clear-warning">
+    <strong>This will change calculated bank balances.</strong>
+    <ul>
+      <li>Bank balances are recalculated from the remaining transactions.</li>
+      <li>Removing credits or debits can make an affected team's recalculated balance lower or negative.</li>
+      <li>Linked store orders will be marked refunded, their per-team limits released, and available stock restored once.</li>
+      <li>Score results are not changed. Linked store transactions for an affected order are included together.</li>
+      <li>This action cannot be undone.</li>
+    </ul>
+  </div>
+  <div class="table-wrap">
+    <table>
+      <thead><tr><th>Transaction</th><th>Team</th><th>Type</th><th>Description</th><th class="number">Amount</th></tr></thead>
+      <tbody>
+        {% for transaction in transactions[:20] %}
+          <tr>
+            <td>#{{ transaction.id }}</td>
+            <td>{{ transaction.team.name }}</td>
+            <td>{{ "Deposit" if transaction.kind == "credit" else "Withdrawal" }}</td>
+            <td>{{ transaction.description }}</td>
+            <td class="number">{{ transaction.amount|dollars }}</td>
+          </tr>
+        {% else %}
+          <tr><td colspan="5" class="table-empty">No transactions match this selection.</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% if transactions|length > 20 %}<p class="small-muted">Showing the first 20 of {{ transactions|length }} transactions. All {{ transactions|length }} will be included in the operation.</p>{% endif %}
+  <form method="post" class="transaction-clear-confirm">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <input type="hidden" name="scope" value="{{ scope }}">
+    {% if team %}<input type="hidden" name="team_id" value="{{ team.id }}">{% endif %}
+    {% for name in filter_names %}<input type="hidden" name="filter_{{ name }}" value="{{ filter_values.get(name, '') }}">{% endfor %}
+    <input type="hidden" name="selection_token" value="{{ selection_token }}">
+    <label class="checkbox-label"><input type="checkbox" name="acknowledge" value="yes" required> I understand that these transaction records will be permanently removed and balances will change.</label>
+    <div class="builder-actions">
+      <a class="button button-secondary" href="{{ url_for('bank.home') }}">Cancel</a>
+      <button class="button button-danger" type="submit" {% if not transactions %}disabled{% endif %}>Permanently clear selected transactions</button>
+    </div>
+  </form>
+</section>
+{% endblock %}
