@@ -87,6 +87,24 @@ class PlatformTests(unittest.TestCase):
         response = self.client.get("/healthz")
         self.assertEqual(response.status_code, 200)
         self.assertEqual(response.json, {"status": "ok"})
+        self.assertEqual(response.headers["X-Content-Type-Options"], "nosniff")
+        self.assertEqual(response.headers["X-Frame-Options"], "DENY")
+        self.assertEqual(
+            response.headers["Referrer-Policy"], "strict-origin-when-cross-origin"
+        )
+        self.assertEqual(
+            response.headers["Content-Security-Policy"],
+            "base-uri 'self'; object-src 'none'; frame-ancestors 'none'",
+        )
+        self.assertNotIn("Strict-Transport-Security", response.headers)
+
+        secure_response = self.client.get(
+            "/healthz", base_url="https://competition.test"
+        )
+        self.assertEqual(
+            secure_response.headers["Strict-Transport-Security"],
+            "max-age=31536000",
+        )
 
         runner = self.app.test_cli_runner()
         database_check = runner.invoke(args=["db-check"])

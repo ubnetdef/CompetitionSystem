@@ -116,6 +116,18 @@ def create_app(test_config=None):
     app.register_blueprint(bank_bp, url_prefix="/bank")
     app.register_blueprint(store_bp, url_prefix="/store")
 
+    @app.after_request
+    def add_security_headers(response):
+        response.headers["X-Content-Type-Options"] = "nosniff"
+        response.headers["X-Frame-Options"] = "DENY"
+        response.headers["Referrer-Policy"] = "strict-origin-when-cross-origin"
+        response.headers["Content-Security-Policy"] = (
+            "base-uri 'self'; object-src 'none'; frame-ancestors 'none'"
+        )
+        if request.is_secure:
+            response.headers["Strict-Transport-Security"] = "max-age=31536000"
+        return response
+
     @app.errorhandler(CSRFError)
     def handle_csrf_error(error):
         app.logger.warning("Rejected form submission due to CSRF validation: %s", error)

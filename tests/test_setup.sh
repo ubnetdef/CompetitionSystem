@@ -129,6 +129,7 @@ generated_database_password="$(sed -n 's/^POSTGRES_PASSWORD=//p' "$TEMP_DIR/fres
 [[ "$(stat -c '%a' "$TEMP_DIR/fresh/.env")" == "600" ]]
 grep -Fxq "BASE_DOMAIN=competition.example.org" "$TEMP_DIR/fresh/.env"
 grep -Fxq "APP_BIND_ADDRESS=127.0.0.1" "$TEMP_DIR/fresh/.env"
+grep -Fxq "SESSION_COOKIE_SECURE=true" "$TEMP_DIR/fresh/.env"
 grep -Fxq "SCORING_THREADS=64" "$TEMP_DIR/fresh/.env"
 grep -Fxq "SCORING_TICK_SECONDS=5" "$TEMP_DIR/fresh/.env"
 grep -Fxq "DISCORD_STORE_WEBHOOK_URL=" "$TEMP_DIR/fresh/.env"
@@ -144,6 +145,27 @@ if grep -Fq "rm -f test-container" "$FRESH_LOG"; then
   echo "Default installer mode unexpectedly entered the Docker reset path." >&2
   exit 1
 fi
+
+sed -i 's/^POSTGRES_PASSWORD=.*/POSTGRES_PASSWORD=replace-this-before-deployment/' "$TEMP_DIR/fresh/.env"
+PLACEHOLDER_LOG="$TEMP_DIR/placeholder-docker.log"
+PLACEHOLDER_OUTPUT="$TEMP_DIR/placeholder-output.log"
+if (
+  cd "$TEMP_DIR/fresh"
+  env PATH="$TEST_PATH" \
+    TEST_DOCKER_LOG="$PLACEHOLDER_LOG" \
+    TEST_ADMIN_EXISTS="$FRESH_ADMIN" \
+    TEST_OPENSSL_COUNTER="$FRESH_COUNTER" \
+    bash scripts/setup.sh
+) > "$PLACEHOLDER_OUTPUT" 2>&1; then
+  echo "Installer accepted the example PostgreSQL password." >&2
+  exit 1
+fi
+grep -Fq "POSTGRES_PASSWORD must be at least 48 hexadecimal characters" "$PLACEHOLDER_OUTPUT"
+if grep -Fq "compose up -d --build" "$PLACEHOLDER_LOG"; then
+  echo "Installer deployed with the example PostgreSQL password." >&2
+  exit 1
+fi
+sed -i "s/^POSTGRES_PASSWORD=.*/POSTGRES_PASSWORD=${generated_database_password}/" "$TEMP_DIR/fresh/.env"
 
 make_project "$TEMP_DIR/proxy-bind"
 make_stubs "$TEMP_DIR/proxy-bind-stubs"

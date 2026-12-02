@@ -186,7 +186,7 @@ HTTP_PORT=80
 HTTPS_PORT=443
 APP_PORT=8080
 APP_BIND_ADDRESS=${app_bind_address}
-SESSION_COOKIE_SECURE=false
+SESSION_COOKIE_SECURE=true
 SCORING_THREADS=64
 SCORING_TICK_SECONDS=5
 DEFAULT_PAYOUT_PER_POINT=10
@@ -233,6 +233,28 @@ elif [[ "$credential_key" == \'*\' ]]; then
 fi
 if [[ ! "$credential_key" =~ ^[0-9a-fA-F]{64}$ ]]; then
   echo "CHECK_CREDENTIAL_KEY must be configured as 64 hexadecimal characters." >&2
+  exit 1
+fi
+
+secret_key="$(sed -n 's/^SECRET_KEY=//p' .env | tail -n 1 | tr -d '\r')"
+if [[ "$secret_key" == \"*\" ]]; then
+  secret_key="${secret_key:1:${#secret_key}-2}"
+elif [[ "$secret_key" == \'*\' ]]; then
+  secret_key="${secret_key:1:${#secret_key}-2}"
+fi
+if [[ ! "$secret_key" =~ ^[0-9a-fA-F]{64}$ ]]; then
+  echo "SECRET_KEY must be configured as 64 hexadecimal characters; do not use the example placeholder." >&2
+  exit 1
+fi
+
+postgres_password="$(sed -n 's/^POSTGRES_PASSWORD=//p' .env | tail -n 1 | tr -d '\r')"
+if [[ "$postgres_password" == \"*\" ]]; then
+  postgres_password="${postgres_password:1:${#postgres_password}-2}"
+elif [[ "$postgres_password" == \'*\' ]]; then
+  postgres_password="${postgres_password:1:${#postgres_password}-2}"
+fi
+if [[ ! "$postgres_password" =~ ^[0-9a-fA-F]{48,}$ ]]; then
+  echo "POSTGRES_PASSWORD must be at least 48 hexadecimal characters; do not use the example placeholder." >&2
   exit 1
 fi
 

@@ -44,11 +44,10 @@ The script requires typing `WIPE ALL DOCKER DATA` to continue. It keeps the chec
 
 ## Public deployment and updates
 
-Point `engine`, `bank`, `store`, and `admin` DNS records at the VM. Set the cookie domain and secure-cookie option in `.env`, then start the public proxy:
+Point `engine`, `bank`, `store`, and `admin` DNS records at the VM. Set the cookie domain in `.env`, then start the public proxy. The installer enables secure session cookies by default; HSTS is sent only over HTTPS.
 
 ```dotenv
 COOKIE_DOMAIN=.your-base-domain
-SESSION_COOKIE_SECURE=true
 ```
 
 ```bash
@@ -108,7 +107,7 @@ sudo docker compose exec web flask --app app:create_app bootstrap-admin
 
 ## Development and tests
 
-Create `.env` from `.env.example`, replace the placeholder values for `SECRET_KEY`, `CHECK_CREDENTIAL_KEY`, and `POSTGRES_PASSWORD`, then start the local stack:
+Create `.env` from `.env.example` and replace its placeholders with unique random values (`SECRET_KEY` and `CHECK_CREDENTIAL_KEY` must be 64 hexadecimal characters; `POSTGRES_PASSWORD` must be at least 48). The setup script generates these values automatically and refuses placeholders or undersized values. `SESSION_COOKIE_SECURE` is enabled by default; disable it only for trusted local HTTP testing. Then start the local stack:
 
 ```bash
 docker compose up --build
