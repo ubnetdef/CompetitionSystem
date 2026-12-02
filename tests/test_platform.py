@@ -145,6 +145,125 @@ class PlatformTests(unittest.TestCase):
         self.assertEqual(response.status_code, 200)
         self.assertNotIn(b"Password Hash", response.data)
         self.assertNotIn(self.admin.password_hash.encode(), response.data)
+        self.assertIn(b"Reset Password", response.data)
+        self.assertIn(b">Disable</button>", response.data)
+        self.assertIn(b">Manage</button>", response.data)
+
+    def test_password_reset_sets_new_password_immediately(self):
+        self.login("admin", "another-long-test-password")
+        response = self.client.get("/admin/users")
+        self.assertIn(b"reset-password-panel-", response.data)
+        response = self.client.post(
+            f"/admin/users/{self.team_user.id}/reset-password",
+            data={
+                "password": "new-team-password-123",
+                "password_confirmation": "does-not-match",
+            },
+        )
+        self.assertEqual(response.status_code, 302)
+        self.assertTrue(self.team_user.check_password("a-long-test-password"))
+
+        response = self.client.post(
+            f"/admin/users/{self.team_user.id}/reset-password",
+            data={
+                "password": "new-team-password-123",
+                "password_confirmation": "new-team-password-123",
+            },
+        )
+        self.assertEqual(response.status_code, 302)
+        self.assertTrue(self.team_user.check_password("new-team-password-123"))
+        self.client.post("/logout")
+        self.assertEqual(
+            self.login("blue", "a-long-test-password").status_code,
+            401,
+        )
+        self.assertEqual(
+            self.login("blue", "new-team-password-123").status_code,
+            302,
+        )
+
+    def test_admin_can_deactivate_and_pause_public_scoreboards(self):
+        competition = Competition(
+            name="Lifecycle status board",
+            status="active",
+            next_round_at=datetime.now(timezone.utc),
+        )
+        competition.teams.append(self.team)
+        db.session.add(
+            Service(
+                competition=competition,
+                name="Public status check",
+                check_type="ping",
+                protocol="ping",
+                port=0,
+            )
+        )
+        db.session.commit()
+        self.login("admin", "another-long-test-password")
+
+        response = self.client.get(f"/admin/competitions/{competition.id}")
+        self.assertIn(b">Activate</button>", response.data)
+        self.assertIn(b">Deactivate</button>", response.data)
+        self.assertIn(b">Pause</button>", response.data)
+        self.assertIn(b">Remove</button>", response.data)
+        edit_response = self.client.get(
+            f"/admin/competitions/{competition.id}?edit_service={competition.services[0].id}"
+        )
+        self.assertIn(b"data-panel-auto-open", edit_response.data)
+        self.assertIn(b">Edit service check</button>", edit_response.data)
+        self.assertNotIn(b"#service-form", edit_response.data)
+
+        response = self.client.post(
+            f"/admin/competitions/{competition.id}",
+            data={"action": "status", "status": "paused"},
+        )
+        self.assertEqual(response.status_code, 302)
+        self.assertEqual(db.session.get(Competition, competition.id).status, "paused")
+        self.assertIsNone(db.session.get(Competition, competition.id).next_round_at)
+        self.assertIn(
+            b"<h1>Lifecycle status board</h1>",
+            self.client.get("/scoreboard").data,
+        )
+        self.assertIn(
+            competition.id,
+            [item["id"] for item in self.client.get("/api/v1/competitions").json["competitions"]],
+        )
+        self.assertEqual(
+            self.client.get(
+                f"/api/v1/competitions/{competition.id}/scoreboard"
+            ).status_code,
+            200,
+        )
+        self.assertEqual(
+            self.client.get(f"/scoreboard/live/{competition.id}").status_code,
+            200,
+        )
+
+        response = self.client.post(
+            f"/admin/competitions/{competition.id}",
+            data={"action": "status", "status": "draft"},
+        )
+        self.assertEqual(response.status_code, 302)
+        self.assertEqual(db.session.get(Competition, competition.id).status, "draft")
+        self.assertIn(b"No active competitions", self.client.get("/scoreboard").data)
+        self.assertEqual(
+            self.client.get(
+                f"/api/v1/competitions/{competition.id}/scoreboard"
+            ).status_code,
+            404,
+        )
+        self.assertNotIn(
+            competition.id,
+            [item["id"] for item in self.client.get("/api/v1/competitions").json["competitions"]],
+        )
+        response = self.client.post(
+            f"/admin/competitions/{competition.id}",
+            data={"action": "status", "status": "active"},
+        )
+        self.assertEqual(response.status_code, 302)
+        activated = db.session.get(Competition, competition.id)
+        self.assertEqual(activated.status, "active")
+        self.assertIsNotNone(activated.next_round_at)
 
     def test_admin_can_rename_accounts_and_reject_duplicate_usernames(self):
         self.login("admin", "another-long-test-password")
@@ -585,10 +704,10 @@ class PlatformTests(unittest.TestCase):
 
         self.login("admin", "another-long-test-password")
         admin_dashboard = self.client.get("/admin/")
-        self.assertIn(b">Admin</a>", admin_dashboard.data)
+        self.assertIn(b">Management</a>", admin_dashboard.data)
         self.assertIn(b"Management controls", admin_dashboard.data)
         self.assertIn(
-            b"Back to admin",
+            b"Back to management",
             self.client.get("/admin/competitions").data,
         )
 
@@ -870,6 +989,15 @@ class PlatformTests(unittest.TestCase):
         db.session.add(product)
         db.session.commit()
         self.login("blue", "a-long-test-password")
+
+        catalog_response = self.client.get("/store/")
+        self.assertEqual(catalog_response.status_code, 200)
+        self.assertIn(f'id="purchase-panel-{product.id}"'.encode(), catalog_response.data)
+        self.assertIn(b'name="quantity"', catalog_response.data)
+        self.assertIn(
+            f'name="question_{product.questions[0].id}"'.encode(),
+            catalog_response.data,
+        )
 
         webhook_url = "https://discord.com/api/webhooks/123456789/fake-token"
         role_id = "123456789012345678"
@@ -3547,9 +3675,9 @@ class PlatformTests(unittest.TestCase):
         self.assertIn(b"Team visibility", page.data)
         self.assertIn(b"Award bonus points", page.data)
         self.assertIn(b"Reset scores", page.data)
-        public_scoreboard_panel = page.data.split(b"PUBLIC SCOREBOARD", 1)[1].split(
-            b"lifecycle-score-actions", 1
-        )[0]
+        public_scoreboard_panel = page.data.split(
+            b'id="team-visibility-panel"', 1
+        )[1].split(b"</dialog>", 1)[0]
         self.assertNotIn(b"<th>Points</th>", public_scoreboard_panel)
 
         live_url = f"/scoreboard/live/{competition.id}"
@@ -4002,6 +4130,7 @@ class PlatformTests(unittest.TestCase):
         self.assertIn(b"monitor", response.data)
         self.assertIn(b'class="team-check-panels"', response.data)
         self.assertIn(b"team-check-credential-empty", response.data)
+        self.assertNotIn(b"team-credential-panel-", response.data)
         self.assertNotIn(b"UNLOCKED CREDENTIALS", response.data)
         self.assertNotIn(b"<details", response.data)
         self.assertNotIn(

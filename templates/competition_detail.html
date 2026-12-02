@@ -3,24 +3,56 @@
 {% block content %}
 <section class="page-heading page-heading-row">
   <div><p class="eyebrow">COMPETITION CONFIGURATION</p><h1>{{ competition.name }}</h1><p>{{ competition.description or "Set up teams and service checks before activating scoring." }}</p></div>
-  <div class="heading-actions"><span class="pill pill-{{ competition.status }}">{{ competition.status }}</span>{% if request.args.get('return_to') == 'builder' %}<a class="button button-primary" href="{{ url_for('admin.competition_builder', competition_id=competition.id, step='checks') }}">Back to scoreboard builder</a>{% else %}<a class="button button-primary" href="{{ url_for('admin.competition_builder', competition_id=competition.id) }}">Open scoreboard builder</a>{% endif %}<a class="button button-secondary" href="{{ url_for('admin.competitions') }}">All scoreboards</a></div>
+  <div class="heading-actions">
+    <span class="pill pill-{{ competition.status }}">{{ competition.status }}</span>
+    {% if available_teams %}<button class="button button-secondary" type="button" data-panel-open="enroll-team-panel" aria-haspopup="dialog" aria-controls="enroll-team-panel">Enroll team</button>{% endif %}
+    <button class="button button-primary" type="button" data-panel-open="service-editor-panel" aria-haspopup="dialog" aria-controls="service-editor-panel">{{ "Edit service check" if editing_service else "Add service check" }}</button>
+    {% if request.args.get('return_to') == 'builder' %}<a class="button button-primary" href="{{ url_for('admin.competition_builder', competition_id=competition.id, step='checks') }}">Back to scoreboard builder</a>{% else %}<a class="button button-primary" href="{{ url_for('admin.competition_builder', competition_id=competition.id) }}">Open scoreboard builder</a>{% endif %}
+    <a class="button button-secondary" href="{{ url_for('admin.competitions') }}">All scoreboards</a>
+  </div>
 </section>
 <section class="panel status-panel">
   <div><p class="eyebrow">LIFECYCLE</p><h2>Competition status</h2><p>Scoring interval: {{ competition.interval_seconds }} seconds · {{ competition.payout_per_point|dollars }} per point</p></div>
-  <form class="inline-form" method="post">
-    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="action" value="status">
-    <select name="status"><option value="draft" {% if competition.status == 'draft' %}selected{% endif %}>Draft</option><option value="active" {% if competition.status == 'active' %}selected{% endif %}>Active</option><option value="paused" {% if competition.status == 'paused' %}selected{% endif %}>Paused</option><option value="completed" {% if competition.status == 'completed' %}selected{% endif %}>Completed</option></select>
-    <button class="button button-primary" type="submit">Update status</button>
-  </form>
+  <div class="lifecycle-status-actions">
+    <form method="post">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="action" value="status">
+      <button class="button button-primary" type="submit" name="status" value="active">Activate</button>
+    </form>
+    <form method="post">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="action" value="status">
+      <button class="button button-secondary" type="submit" name="status" value="draft">Deactivate</button>
+    </form>
+    <form method="post">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="action" value="status">
+      <button class="button button-secondary" type="submit" name="status" value="paused">Pause</button>
+    </form>
+    <form method="post" action="{{ url_for('admin.archive_competition', competition_id=competition.id) }}" data-confirm="Remove '{{ competition.name }}' from the active menus? It will be archived, stop scoring, and remain recoverable under Management Controls → Archived boards." onsubmit="return confirm(this.dataset.confirm)">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      <button class="button button-danger" type="submit">Remove</button>
+    </form>
+  </div>
 </section>
 <section class="section-block lifecycle-tools">
   <div class="section-heading">
     <div><p class="eyebrow">LIFECYCLE CONTROLS</p><h2>Team visibility and score adjustments</h2></div>
   </div>
-  <div class="split-layout lifecycle-control-grid">
-    <section class="panel lifecycle-team-panel">
-      <div class="section-heading"><div><p class="eyebrow">PUBLIC SCOREBOARD</p><h3>Team visibility</h3></div></div>
-      <p class="small-muted">Hidden teams continue to be checked and earn points and bank rewards; they are omitted from public scoreboard views.</p>
+  <div class="bank-action-strip lifecycle-action-strip">
+    <button class="bank-action-card" type="button" data-panel-open="team-visibility-panel" aria-haspopup="dialog" aria-controls="team-visibility-panel">
+      <span class="bank-action-index">01</span><span class="bank-action-copy"><strong>Team visibility</strong><small>Hide or show teams on the public board</small></span>
+    </button>
+    <button class="bank-action-card" type="button" data-panel-open="score-reset-panel" aria-haspopup="dialog" aria-controls="score-reset-panel">
+      <span class="bank-action-index">02</span><span class="bank-action-copy"><strong>Reset scores</strong><small>Record an auditable score adjustment</small></span>
+    </button>
+    <button class="bank-action-card" type="button" data-panel-open="score-bonus-panel" aria-haspopup="dialog" aria-controls="score-bonus-panel">
+      <span class="bank-action-index">03</span><span class="bank-action-copy"><strong>Award bonus points</strong><small>Compensate a team without changing bank balances</small></span>
+    </button>
+  </div>
+  <dialog class="action-panel" id="team-visibility-panel" aria-labelledby="team-visibility-title">
+    <div class="action-panel-content">
+      <header class="action-panel-header">
+        <div><p class="eyebrow">PUBLIC SCOREBOARD</p><h2 id="team-visibility-title">Team visibility</h2><p>Hidden teams are still scored and receive bank rewards, but do not appear in public scoreboard views.</p></div>
+        <button class="button button-secondary action-panel-close" type="button" data-panel-close aria-label="Close team visibility">×</button>
+      </header>
       <div class="table-wrap">
         <table>
           <thead><tr><th>Team</th><th>Visibility</th><th></th></tr></thead>
@@ -45,13 +77,17 @@
           </tbody>
         </table>
       </div>
-    </section>
-    <div class="lifecycle-score-actions">
-      <form class="panel form-panel" method="post" onsubmit="return confirm('Reset the selected score total to zero? Historic checks and bank transactions will remain unchanged.');">
+    </div>
+  </dialog>
+  <dialog class="action-panel" id="score-reset-panel" aria-labelledby="score-reset-title">
+    <div class="action-panel-content">
+      <header class="action-panel-header">
+        <div><p class="eyebrow">SCORE RESET</p><h2 id="score-reset-title">Reset scores</h2><p>This records an auditable adjustment. Check history and bank balances are unchanged.</p></div>
+        <button class="button button-secondary action-panel-close" type="button" data-panel-close aria-label="Close score reset">×</button>
+      </header>
+      <form class="form-panel" method="post" onsubmit="return confirm('Reset the selected score total to zero? Historic checks and bank transactions will remain unchanged.');">
         <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
         <input type="hidden" name="action" value="reset-scores">
-        <p class="eyebrow">SCORE RESET</p><h3>Reset scores</h3>
-        <p class="small-muted">Resets current scoreboard totals using an auditable adjustment. It does not erase check history or change bank balances.</p>
         <label for="reset_team_id">Team</label>
         <select id="reset_team_id" name="team_id" required>
           <option value="all">All enrolled teams</option>
@@ -59,13 +95,19 @@
         </select>
         <label for="reset_reason">Reason</label>
         <input id="reset_reason" name="reason" maxlength="255" required placeholder="Reason for resetting the score">
-        <button class="button button-danger" type="submit">Reset selected score(s)</button>
+        <div class="action-panel-actions"><button class="button button-danger" type="submit">Reset selected score(s)</button></div>
       </form>
-      <form class="panel form-panel" method="post">
+    </div>
+  </dialog>
+  <dialog class="action-panel" id="score-bonus-panel" aria-labelledby="score-bonus-title">
+    <div class="action-panel-content">
+      <header class="action-panel-header">
+        <div><p class="eyebrow">MANUAL ADJUSTMENT</p><h2 id="score-bonus-title">Award bonus points</h2><p>For scoring issues outside a team's control. Bonus points affect standings only; no bank credit is issued.</p></div>
+        <button class="button button-secondary action-panel-close" type="button" data-panel-close aria-label="Close score bonus">×</button>
+      </header>
+      <form class="form-panel" method="post">
         <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
         <input type="hidden" name="action" value="award-bonus">
-        <p class="eyebrow">MANUAL ADJUSTMENT</p><h3>Award bonus points</h3>
-        <p class="small-muted">For scoring issues outside a team's control. Bonus points affect standings only; no bank credit is issued.</p>
         <label for="bonus_team_id">Team</label>
         <select id="bonus_team_id" name="team_id" required>
           {% for row in lifecycle_teams %}<option value="{{ row.team.id }}">{{ row.name }}</option>{% endfor %}
@@ -74,12 +116,12 @@
           <div><label for="bonus_points">Bonus points</label><input id="bonus_points" name="points" type="number" min="1" max="1000000" step="1" required></div>
           <div><label for="bonus_reason">Reason</label><input id="bonus_reason" name="reason" maxlength="255" required placeholder="Why is this bonus awarded?"></div>
         </div>
-        <button class="button button-primary" type="submit" {% if not lifecycle_teams %}disabled{% endif %}>Award bonus</button>
+        <div class="action-panel-actions"><button class="button button-primary" type="submit" {% if not lifecycle_teams %}disabled{% endif %}>Award bonus</button></div>
       </form>
     </div>
-  </div>
-  <section class="panel lifecycle-adjustment-history">
-    <div class="section-heading"><div><p class="eyebrow">AUDIT HISTORY</p><h3>Recent score adjustments</h3></div></div>
+  </dialog>
+  <details class="history-disclosure">
+    <summary>Recent score adjustments</summary>
     <div class="table-wrap">
       <table>
         <thead><tr><th>Date</th><th>Team</th><th>Adjustment</th><th>Reason</th><th>Recorded by</th></tr></thead>
@@ -98,37 +140,48 @@
         </tbody>
       </table>
     </div>
-  </section>
+  </details>
 </section>
-<section class="split-layout section-block competition-setup-layout">
-  <div class="competition-setup-column">
-    <form class="panel form-panel" method="post">
+{% if available_teams %}
+<dialog class="action-panel" id="enroll-team-panel" aria-labelledby="enroll-team-title">
+  <div class="action-panel-content">
+    <header class="action-panel-header">
+      <div><p class="eyebrow">COMPETITOR SETUP</p><h2 id="enroll-team-title">Enroll a team</h2><p>Add an existing team account to this scoreboard.</p></div>
+      <button class="button button-secondary action-panel-close" type="button" data-panel-close aria-label="Close enroll team panel">×</button>
+    </header>
+    <form class="form-panel" method="post">
       <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="action" value="add-team">
-      <p class="eyebrow">COMPETITOR SETUP</p><h2>Enroll a team</h2>
-      {% if available_teams %}
-        <label for="team_id">Team account</label><select id="team_id" name="team_id" required>{% for team in available_teams %}<option value="{{ team.id }}">{{ team.name }}</option>{% endfor %}</select>
-        {% if not host_groups %}
-          <label for="address">Legacy host address <span class="optional">(hostname or IP)</span></label><input id="address" name="address" placeholder="10.0.0.15 or team-01.example.net">
-        {% endif %}
-        <button class="button button-primary" type="submit">Enroll team</button>
-      {% else %}<p class="muted">All existing teams are enrolled, or no teams have been created yet. <a href="{{ url_for('admin.users') }}">Create a team account</a>.</p>{% endif %}
+      <label for="enroll_team_id">Team account</label><select id="enroll_team_id" name="team_id" required>{% for team in available_teams %}<option value="{{ team.id }}">{{ team.name }}</option>{% endfor %}</select>
+      {% if not host_groups %}
+        <label for="enroll_address">Legacy host address <span class="optional">(hostname or IP)</span></label><input id="enroll_address" name="address" placeholder="10.0.0.15 or team-01.example.net">
+      {% endif %}
+      <div class="action-panel-actions"><button class="button button-primary" type="submit">Enroll team</button></div>
     </form>
-    <section class="panel competition-live-standings">
-      <div class="section-heading"><div><p class="eyebrow">LIVE STANDINGS</p><h2>Scoreboard</h2></div><a href="{{ url_for('main.scoreboard', competition=competition.id) }}">Public scoreboard →</a></div>
-      <div class="table-wrap"><table><thead><tr><th>Rank</th><th>Team</th><th>Points</th></tr></thead><tbody>
-        {% for row in standings %}<tr><td>{{ loop.index }}</td><td>{{ row.name }}</td><td class="score-number">{{ row.score }}</td></tr>{% else %}<tr><td colspan="3" class="table-empty">No scores have been recorded.</td></tr>{% endfor %}
-      </tbody></table></div>
-    </section>
   </div>
+</dialog>
+{% endif %}
+<details class="section-block standings-disclosure">
+  <summary>Live standings · {{ standings|length }} teams</summary>
+  <div class="competition-live-standings">
+    <div class="section-heading"><div><p class="eyebrow">LIVE STANDINGS</p><h2>Scoreboard</h2></div><a href="{{ url_for('main.scoreboard', competition=competition.id) }}">Public scoreboard →</a></div>
+    <div class="table-wrap"><table><thead><tr><th>Rank</th><th>Team</th><th>Points</th></tr></thead><tbody>
+      {% for row in standings %}<tr><td>{{ loop.index }}</td><td>{{ row.name }}</td><td class="score-number">{{ row.score }}</td></tr>{% else %}<tr><td colspan="3" class="table-empty">No scores have been recorded.</td></tr>{% endfor %}
+    </tbody></table></div>
+  </div>
+</details>
   {% set form_config = (editing_service.check_config or {}) if editing_service else {} %}
-  <form class="panel form-panel" method="post" id="service-form" data-builder-mode="false" data-dns-preview-url="{{ url_for('admin.dns_expected_answer') }}">
+<dialog class="action-panel" id="service-editor-panel" aria-labelledby="service-editor-title" {% if editing_service %}data-panel-auto-open{% endif %}>
+  <div class="action-panel-content">
+    <header class="action-panel-header">
+      <div><p class="eyebrow">SCORING CONFIGURATION</p><h2 id="service-editor-title">{{ "Edit service check" if editing_service else "Add service check" }}</h2><p>Configure the check target, scoring, and credentials.</p></div>
+      <button class="button button-secondary action-panel-close" type="button" data-panel-close aria-label="Close service check panel">×</button>
+    </header>
+  <form class="form-panel" method="post" id="service-form" data-builder-mode="false" data-dns-preview-url="{{ url_for('admin.dns_expected_answer') }}">
     <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
     <input type="hidden" name="action" value="{{ 'update-service' if editing_service else 'add-service' }}">
     {% if request.args.get('return_to') == 'builder' %}<input type="hidden" name="return_to_builder" value="1">{% endif %}
     {% if editing_service %}<input type="hidden" name="service_id" value="{{ editing_service.id }}">{% endif %}
     {% if editing_service and editing_service.service_group_id %}<input type="hidden" name="service_group_id" value="{{ editing_service.service_group_id }}">{% endif %}
-    <p class="eyebrow">SCORING CONFIGURATION</p>
-    <h2>{{ "Edit service check" if editing_service else "Add service check" }}</h2>
     <label for="service_name">Service name</label><input id="service_name" name="service_name" maxlength="120" value="{{ editing_service.name if editing_service else '' }}" required>
     <label for="host_group_id">Device group to check <span class="optional">(required in the scoreboard builder)</span></label>
     <select id="host_group_id" name="host_group_id">
@@ -264,9 +317,13 @@
     {% if editing_service %}<a class="button button-secondary" href="{{ url_for('admin.competition_detail', competition_id=competition.id) }}">Cancel</a>{% endif %}
     <p class="form-footnote">Credential-backed checks encrypt usernames and passwords at rest using a dedicated credential key. {% if editing_service %}Username is shown for reference; leave the password blank to keep it, or enter a new password and/or username to change them.{% else %}Back up that key securely.{% endif %} The scorer never runs remote commands or writes remote files.</p>
   </form>
-</section>
+  </div>
+</dialog>
 <section class="section-block">
-  <div class="section-heading"><div><p class="eyebrow">SERVICE CHECKS</p><h2>{{ competition.services|length }} configured</h2></div></div>
+  <div class="section-heading">
+    <div><p class="eyebrow">SERVICE CHECKS</p><h2>{{ competition.services|length }} configured</h2></div>
+    <button class="button button-primary button-small" type="button" data-panel-open="service-editor-panel" aria-haspopup="dialog" aria-controls="service-editor-panel">{{ "Edit service check" if editing_service else "Add service check" }}</button>
+  </div>
   <div class="table-wrap"><table><thead><tr><th>Service</th><th>Check</th><th>Points</th><th>Status</th><th>Timeout</th><th>Actions</th></tr></thead><tbody>
     {% for service in competition.services %}
       {% set config = service.check_config or {} %}
@@ -295,7 +352,7 @@
         <td>{{ service.points }}{% if service.points_boost %} + {{ service.points_boost }} boost{% endif %}</td>
         <td>{% if service.paused %}Paused{% elif service.hidden_from_scoreboard %}Hidden{% else %}Active{% endif %}</td>
         <td>{{ service.timeout_seconds }} sec</td>
-        <td><a class="button button-secondary button-small" href="{{ url_for('admin.competition_detail', competition_id=competition.id, edit_service=service.id) }}#service-form">Edit</a></td></tr>
+        <td><a class="button button-secondary button-small" href="{{ url_for('admin.competition_detail', competition_id=competition.id, edit_service=service.id) }}">Edit</a></td></tr>
     {% else %}<tr><td colspan="6" class="table-empty">Add one or more service checks before activating.</td></tr>{% endfor %}
   </tbody></table></div>
 </section>

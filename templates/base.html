@@ -14,14 +14,14 @@
       <span class="brand-name">UBNETDEF</span>
     </a>
     <nav aria-label="Main navigation">
-      <a href="{{ site_links.engine }}/scoreboard">Scoreboard</a>
-      {% if not current_user.is_authenticated or current_user.role != 'organizer' %}<a href="{{ site_links.bank }}/bank">Bank</a>{% endif %}
-      <a href="{{ site_links.store }}/store">Store</a>
+      <a href="{{ site_links.engine }}/scoreboard" {% if request.path.startswith('/scoreboard') %}class="is-current" aria-current="page"{% endif %}>Scoreboard</a>
+      {% if not current_user.is_authenticated or current_user.role != 'organizer' %}<a href="{{ site_links.bank }}/bank" {% if request.path.startswith('/bank') %}class="is-current" aria-current="page"{% endif %}>Bank</a>{% endif %}
+      <a href="{{ site_links.store }}/store" {% if request.path.startswith('/store') %}class="is-current" aria-current="page"{% endif %}>Store</a>
       {% if current_user.is_authenticated and current_user.role in ['team', 'admin', 'organizer'] %}
-        <a href="{{ url_for('main.team_checks') }}">{{ 'My checks' if current_user.role == 'team' else 'Team checks' }}</a>
+        <a href="{{ url_for('main.team_checks') }}" {% if request.path.startswith('/team/checks') %}class="is-current" aria-current="page"{% endif %}>{{ 'My checks' if current_user.role == 'team' else 'Team checks' }}</a>
       {% endif %}
       {% if current_user.is_authenticated and current_user.role in ['admin', 'organizer'] %}
-        <a href="{{ site_links.admin }}/admin">{{ 'Admin' if current_user.role == 'admin' else 'Competition Manager' }}</a>
+        <a href="{{ site_links.admin }}/admin" {% if request.path.startswith('/admin') %}class="is-current" aria-current="page"{% endif %}>{{ 'Management' if current_user.role == 'admin' else 'Competition Manager' }}</a>
       {% endif %}
     </nav>
     <div class="topbar-account">
@@ -53,5 +53,6 @@
     <img class="footer-logo" src="{{ url_for('static', filename='ubnetdef-logo.png') }}" alt="UBNETDEF">
     <span>Scoring · Banking · Store</span>
   </footer>
+  <script defer src="{{ url_for('static', filename='action-panels.js') }}"></script>
 </body>
 </html>

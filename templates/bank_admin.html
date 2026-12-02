@@ -3,43 +3,71 @@
 {% block content %}
 <section class="page-heading"><p class="eyebrow">TEAM BANK BALANCES</p><h1>Bank operations</h1><p>Manage dollar balances and review the auditable transaction ledger.</p></section>
 
-<section class="section-block bank-operation-grid">
-  <form class="panel form-panel" method="post" action="{{ url_for('bank.adjust') }}" onsubmit="return !this.elements.all_teams.checked || confirm('Apply this fund action to every team account?');">
-    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-    <p class="eyebrow">FUND CONTROLS</p><h2>Adjust team balance</h2>
-    <label for="team_id">Team account</label>
-    <select id="team_id" name="team_id">
-      {% for team in all_teams %}<option value="{{ team.id }}">{{ team.name }}</option>{% endfor %}
-    </select>
-    <label class="checkbox-label all-teams-toggle"><input type="checkbox" name="all_teams" value="on"> All teams — apply this action to every team account</label>
-    <div class="form-row">
-      <div><label for="action">Action</label><select id="action" name="action"><option value="add">Add funds</option><option value="debit">Remove funds</option><option value="set">Set balance</option><option value="reset">Reset balance to $0</option></select></div>
-      <div><label for="amount">Amount or target balance ($)</label><input id="amount" name="amount" type="number" min="0" max="1000000" step="1" placeholder="Required except for reset"></div>
-    </div>
-    <label for="description">Reason</label><input id="description" name="description" maxlength="200" required placeholder="Competition award, correction, or other reason">
-    <p class="small-muted">Set and reset actions add only the deposit or withdrawal needed to reach the target. Existing ledger entries are never erased. An all-team withdrawal is rejected entirely if any selected balance is too low.</p>
-    <button class="button button-primary" type="submit">Save fund action</button>
-  </form>
-  <form class="panel form-panel" method="post" action="{{ url_for('bank.update_check_type_payouts') }}">
-    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-    <p class="eyebrow">UPTIME REWARDS</p><h2>Check-type payout rates</h2>
-    <p class="small-muted">Global rates apply to every competition. Each passing check credits its rate once per scoring round, in addition to the competition's dollars-per-point payout. Failed checks earn no uptime reward. Set a rate to $0 to disable it.</p>
-    <div class="check-payout-grid">
-      {% for check_type, label in check_type_labels.items() %}
-        <div>
-          <label for="reward_{{ check_type }}">{{ label }} reward per pass ($)</label>
-          <input id="reward_{{ check_type }}" name="reward_{{ check_type }}" type="number" min="0" max="1000000" step="1" value="{{ check_type_payouts.get(check_type, 0) }}" required>
-        </div>
-      {% endfor %}
-    </div>
-    <button class="button button-primary" type="submit">Save uptime rates</button>
-  </form>
+<section class="bank-action-strip" aria-label="Bank operations">
+  <button class="bank-action-card" type="button" data-panel-open="fund-controls-panel" aria-haspopup="dialog" aria-controls="fund-controls-panel">
+    <span class="bank-action-index">01</span><span class="bank-action-copy"><strong>Fund controls</strong><small>Add or remove funds for one team or everyone</small></span>
+  </button>
+  <button class="bank-action-card" type="button" data-panel-open="uptime-rewards-panel" aria-haspopup="dialog" aria-controls="uptime-rewards-panel">
+    <span class="bank-action-index">02</span><span class="bank-action-copy"><strong>Uptime rewards</strong><small>Adjust global payouts for passing checks</small></span>
+  </button>
+  <button class="bank-action-card" type="button" data-panel-open="ledger-maintenance-panel" aria-haspopup="dialog" aria-controls="ledger-maintenance-panel">
+    <span class="bank-action-index">03</span><span class="bank-action-copy"><strong>Ledger maintenance</strong><small>Review transaction-clearing options</small></span>
+  </button>
 </section>
 
-<section class="section-block transaction-maintenance">
-  <div class="section-heading"><div><p class="eyebrow">LEDGER MAINTENANCE</p><h2>Clear transactions</h2></div></div>
-  <div class="panel transaction-maintenance-panel">
-    <p class="small-muted">Clearing removes matching bank ledger entries and recalculates affected balances. Linked store orders are marked refunded and limited stock is returned. Scoring results remain intact. Every operation requires a separate review and confirmation.</p>
+<dialog class="action-panel" id="fund-controls-panel" aria-labelledby="fund-controls-title">
+  <div class="action-panel-content">
+    <header class="action-panel-header">
+      <div><p class="eyebrow">FUND CONTROLS</p><h2 id="fund-controls-title">Adjust team balance</h2><p>Post a deposit, withdrawal, or balance correction to the ledger.</p></div>
+      <button class="button button-secondary action-panel-close" type="button" data-panel-close aria-label="Close fund controls">×</button>
+    </header>
+    <form class="form-panel" method="post" action="{{ url_for('bank.adjust') }}" onsubmit="return !this.elements.all_teams.checked || confirm('Apply this fund action to every team account?');">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      <label for="fund_team_id">Team account</label>
+      <select id="fund_team_id" name="team_id">
+        {% for team in all_teams %}<option value="{{ team.id }}">{{ team.name }}</option>{% endfor %}
+      </select>
+      <label class="checkbox-label all-teams-toggle"><input type="checkbox" name="all_teams" value="on"> All teams — apply this action to every team account</label>
+      <div class="form-row">
+        <div><label for="fund_action">Action</label><select id="fund_action" name="action"><option value="add">Add funds</option><option value="debit">Remove funds</option><option value="set">Set balance</option><option value="reset">Reset balance to $0</option></select></div>
+        <div><label for="fund_amount">Amount or target balance ($)</label><input id="fund_amount" name="amount" type="number" min="0" max="1000000" step="1" placeholder="Required except for reset"></div>
+      </div>
+      <label for="fund_description">Reason</label><input id="fund_description" name="description" maxlength="200" required placeholder="Competition award, correction, or other reason">
+      <p class="action-panel-note">Set and reset actions add only the deposit or withdrawal needed to reach the target. Existing ledger entries are never erased. An all-team withdrawal is rejected if any selected balance is too low.</p>
+      <div class="action-panel-actions"><button class="button button-primary" type="submit">Save fund action</button></div>
+    </form>
+  </div>
+</dialog>
+
+<dialog class="action-panel" id="uptime-rewards-panel" aria-labelledby="uptime-rewards-title">
+  <div class="action-panel-content">
+    <header class="action-panel-header">
+      <div><p class="eyebrow">UPTIME REWARDS</p><h2 id="uptime-rewards-title">Check-type payout rates</h2><p>Set a global dollar reward for each passing check.</p></div>
+      <button class="button button-secondary action-panel-close" type="button" data-panel-close aria-label="Close uptime rewards">×</button>
+    </header>
+    <form class="form-panel" method="post" action="{{ url_for('bank.update_check_type_payouts') }}">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      <p class="action-panel-note">Each passing check credits its rate once per scoring round, in addition to the competition payout. Failed checks earn no reward. Set a rate to $0 to disable it.</p>
+      <div class="check-payout-grid check-payout-grid-aligned">
+        {% for check_type, label in check_type_labels.items() %}
+          <div>
+            <label for="reward_{{ check_type }}">{{ label }} reward per pass ($)</label>
+            <input id="reward_{{ check_type }}" name="reward_{{ check_type }}" type="number" min="0" max="1000000" step="1" value="{{ check_type_payouts.get(check_type, 0) }}" required>
+          </div>
+        {% endfor %}
+      </div>
+      <div class="action-panel-actions"><button class="button button-primary" type="submit">Save uptime rates</button></div>
+    </form>
+  </div>
+</dialog>
+
+<dialog class="action-panel" id="ledger-maintenance-panel" aria-labelledby="ledger-maintenance-title">
+  <div class="action-panel-content">
+    <header class="action-panel-header">
+      <div><p class="eyebrow">LEDGER MAINTENANCE</p><h2 id="ledger-maintenance-title">Clear transactions</h2><p>Each option opens a review page before any records are changed.</p></div>
+      <button class="button button-secondary action-panel-close" type="button" data-panel-close aria-label="Close ledger maintenance">×</button>
+    </header>
+    <p class="action-panel-note">Clearing removes matching ledger entries and recalculates balances. Linked store orders are marked refunded and limited stock is returned. Scoring results remain intact. Every operation requires a separate review and confirmation.</p>
     <div class="transaction-clear-actions">
       <a class="button button-danger" href="{{ url_for('bank.clear_transactions', scope='all') }}">Review all transactions</a>
       <form method="get" action="{{ url_for('bank.clear_transactions') }}">
@@ -56,16 +84,29 @@
       {% endif %}
     </div>
   </div>
-</section>
+</dialog>
 
 <section class="section-block">
-  <div class="section-heading"><div><p class="eyebrow">TEAM ACCOUNTS</p><h2>{{ teams|length }} accounts</h2></div></div>
-  <form class="management-filters" method="get">
-    <div><label for="account_q">Team or username</label><input id="account_q" name="account_q" value="{{ request.args.get('account_q', '') }}" placeholder="Search accounts"></div>
-    <div><label for="min_balance">Minimum balance ($)</label><input id="min_balance" name="min_balance" type="number" min="0" step="1" value="{{ request.args.get('min_balance', '') }}"></div>
-    <div><label for="max_balance">Maximum balance ($)</label><input id="max_balance" name="max_balance" type="number" min="0" step="1" value="{{ request.args.get('max_balance', '') }}"></div>
-    <div class="filter-actions"><button class="button button-primary button-small" type="submit">Filter accounts</button><a class="button button-quiet button-small" href="{{ url_for('bank.home') }}">Clear</a></div>
-  </form>
+  <div class="section-heading">
+    <div><p class="eyebrow">TEAM ACCOUNTS</p><h2>{{ teams|length }} accounts</h2></div>
+    <button class="button button-secondary action-panel-trigger" type="button" data-panel-open="account-filters-panel" aria-haspopup="dialog" aria-controls="account-filters-panel">
+      Filter accounts{% if request.args.get('account_q') or request.args.get('min_balance') or request.args.get('max_balance') %}<span class="active-filter-count">On</span>{% endif %}
+    </button>
+  </div>
+  <dialog class="action-panel" id="account-filters-panel" aria-labelledby="account-filters-title">
+    <div class="action-panel-content">
+      <header class="action-panel-header">
+        <div><p class="eyebrow">TEAM ACCOUNTS</p><h2 id="account-filters-title">Filter accounts</h2><p>Narrow the directory by team, username, or balance.</p></div>
+        <button class="button button-secondary action-panel-close" type="button" data-panel-close aria-label="Close account filters">×</button>
+      </header>
+      <form class="management-filters" method="get" action="{{ url_for('bank.home') }}">
+        <div><label for="account_q">Team or username</label><input id="account_q" name="account_q" value="{{ request.args.get('account_q', '') }}" placeholder="Search accounts"></div>
+        <div><label for="min_balance">Minimum balance ($)</label><input id="min_balance" name="min_balance" type="number" min="0" step="1" value="{{ request.args.get('min_balance', '') }}"></div>
+        <div><label for="max_balance">Maximum balance ($)</label><input id="max_balance" name="max_balance" type="number" min="0" step="1" value="{{ request.args.get('max_balance', '') }}"></div>
+        <div class="filter-actions"><button class="button button-primary button-small" type="submit">Apply filters</button><a class="button button-quiet button-small" href="{{ url_for('bank.home') }}">Clear</a></div>
+      </form>
+    </div>
+  </dialog>
   <div class="table-wrap"><table><thead><tr><th>Team</th><th>Username</th><th class="number">Balance</th></tr></thead><tbody>
     {% for team in teams %}<tr><td>{{ team.name }}</td><td>{{ team.user.username if team.user else "No login" }}</td><td class="number score-number">{{ balances[team.id]|dollars }}</td></tr>
     {% else %}<tr><td colspan="3" class="table-empty">No team accounts match these filters.</td></tr>{% endfor %}
@@ -73,18 +114,31 @@
 </section>
 
 <section class="section-block">
-  <div class="section-heading"><div><p class="eyebrow">AUDIT LEDGER</p><h2>Transactions</h2></div></div>
-  <form class="management-filters" method="get">
-    <div><label for="q">Search</label><input id="q" name="q" value="{{ request.args.get('q', '') }}" placeholder="Description, team, or username"></div>
-    <div><label for="team_id_filter">Team</label><select id="team_id_filter" name="team_id"><option value="">All teams</option>{% for team in all_teams %}<option value="{{ team.id }}" {% if request.args.get('team_id') == team.id|string %}selected{% endif %}>{{ team.name }}</option>{% endfor %}</select></div>
-    <div><label for="kind_filter">Type</label><select id="kind_filter" name="kind"><option value="">All types</option><option value="credit" {% if request.args.get('kind') == 'credit' %}selected{% endif %}>Deposit</option><option value="debit" {% if request.args.get('kind') == 'debit' %}selected{% endif %}>Withdrawal</option></select></div>
-    <div><label for="source_filter">Source</label><select id="source_filter" name="source"><option value="">All sources</option><option value="staff" {% if request.args.get('source') == 'staff' %}selected{% endif %}>Staff adjustment</option><option value="scoring" {% if request.args.get('source') == 'scoring' %}selected{% endif %}>Scoring</option><option value="store" {% if request.args.get('source') == 'store' %}selected{% endif %}>Store</option><option value="system" {% if request.args.get('source') == 'system' %}selected{% endif %}>System</option></select></div>
-    <div><label for="start_date">From</label><input id="start_date" name="start_date" type="date" value="{{ request.args.get('start_date', '') }}"></div>
-    <div><label for="end_date">To</label><input id="end_date" name="end_date" type="date" value="{{ request.args.get('end_date', '') }}"></div>
-    <div><label for="min_amount">Minimum amount ($)</label><input id="min_amount" name="min_amount" type="number" min="0" step="1" value="{{ request.args.get('min_amount', '') }}"></div>
-    <div><label for="max_amount">Maximum amount ($)</label><input id="max_amount" name="max_amount" type="number" min="0" step="1" value="{{ request.args.get('max_amount', '') }}"></div>
-    <div class="filter-actions"><button class="button button-primary button-small" type="submit">Filter transactions</button><a class="button button-quiet button-small" href="{{ url_for('bank.home') }}">Clear</a></div>
-  </form>
+  <div class="section-heading">
+    <div><p class="eyebrow">AUDIT LEDGER</p><h2>Transactions</h2></div>
+    <button class="button button-secondary action-panel-trigger" type="button" data-panel-open="transaction-filters-panel" aria-haspopup="dialog" aria-controls="transaction-filters-panel">
+      Filter transactions{% if transaction_filters_applied %}<span class="active-filter-count">On</span>{% endif %}
+    </button>
+  </div>
+  <dialog class="action-panel" id="transaction-filters-panel" aria-labelledby="transaction-filters-title">
+    <div class="action-panel-content">
+      <header class="action-panel-header">
+        <div><p class="eyebrow">AUDIT LEDGER</p><h2 id="transaction-filters-title">Filter transactions</h2><p>Choose criteria before loading matching ledger entries.</p></div>
+        <button class="button button-secondary action-panel-close" type="button" data-panel-close aria-label="Close transaction filters">×</button>
+      </header>
+      <form class="management-filters" method="get" action="{{ url_for('bank.home') }}">
+        <div><label for="q">Search</label><input id="q" name="q" value="{{ request.args.get('q', '') }}" placeholder="Description, team, or username"></div>
+        <div><label for="team_id_filter">Team</label><select id="team_id_filter" name="team_id"><option value="">All teams</option>{% for team in all_teams %}<option value="{{ team.id }}" {% if request.args.get('team_id') == team.id|string %}selected{% endif %}>{{ team.name }}</option>{% endfor %}</select></div>
+        <div><label for="kind_filter">Type</label><select id="kind_filter" name="kind"><option value="">All types</option><option value="credit" {% if request.args.get('kind') == 'credit' %}selected{% endif %}>Deposit</option><option value="debit" {% if request.args.get('kind') == 'debit' %}selected{% endif %}>Withdrawal</option></select></div>
+        <div><label for="source_filter">Source</label><select id="source_filter" name="source"><option value="">All sources</option><option value="staff" {% if request.args.get('source') == 'staff' %}selected{% endif %}>Staff adjustment</option><option value="scoring" {% if request.args.get('source') == 'scoring' %}selected{% endif %}>Scoring</option><option value="store" {% if request.args.get('source') == 'store' %}selected{% endif %}>Store</option><option value="system" {% if request.args.get('source') == 'system' %}selected{% endif %}>System</option></select></div>
+        <div><label for="start_date">From</label><input id="start_date" name="start_date" type="date" value="{{ request.args.get('start_date', '') }}"></div>
+        <div><label for="end_date">To</label><input id="end_date" name="end_date" type="date" value="{{ request.args.get('end_date', '') }}"></div>
+        <div><label for="min_amount">Minimum amount ($)</label><input id="min_amount" name="min_amount" type="number" min="0" step="1" value="{{ request.args.get('min_amount', '') }}"></div>
+        <div><label for="max_amount">Maximum amount ($)</label><input id="max_amount" name="max_amount" type="number" min="0" step="1" value="{{ request.args.get('max_amount', '') }}"></div>
+        <div class="filter-actions"><button class="button button-primary button-small" type="submit">Apply filters</button><a class="button button-quiet button-small" href="{{ url_for('bank.home') }}">Clear</a></div>
+      </form>
+    </div>
+  </dialog>
   <div class="table-wrap"><table><thead><tr><th>Transaction</th><th>Date</th><th>Team</th><th>Type</th><th>Description</th><th>Recorded by</th><th class="number">Amount</th></tr></thead><tbody>
     {% if not transaction_filters_applied %}
       <tr><td colspan="7" class="table-empty">Apply filters to load audit ledger transactions.</td></tr>

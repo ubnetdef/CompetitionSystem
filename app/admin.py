@@ -260,8 +260,13 @@ def reset_password(user_id):
         flash("Organizers cannot reset another administrator or organizer password.", "error")
     else:
         password = request.form.get("password", "")
+        password_confirmation = request.form.get("password_confirmation", "")
         if len(password) < 12:
             flash("Use a password with at least 12 characters.", "error")
+        elif password != password_confirmation:
+            flash("The password entries do not match.", "error")
+        elif user.check_password(password):
+            flash("Choose a password different from the current password.", "error")
         else:
             user.set_password(password)
             db.session.commit()
@@ -1959,7 +1964,13 @@ def _update_status(competition, status=None):
     else:
         competition.next_round_at = None
     db.session.commit()
-    flash(f"Competition status changed to {status}.", "success")
+    status_label = {
+        "active": "activated",
+        "draft": "deactivated",
+        "paused": "paused",
+        "completed": "completed",
+    }[status]
+    flash(f"Scoreboard '{competition.name}' {status_label}.", "success")
 
 
 def _set_team_visibility(competition):

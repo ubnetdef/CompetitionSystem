@@ -7,16 +7,25 @@
     {% if current_user.is_authenticated and current_user.role == 'team' %}<a class="button button-secondary" href="{{ url_for('store.orders') }}">My orders</a><a class="balance-chip" href="{{ site_links.bank }}/bank">Balance {{ balance|dollars }}</a>
     {% elif current_user.is_authenticated and current_user.role in ['admin', 'banker', 'organizer'] %}<a class="button button-secondary" href="{{ url_for('store.manage_products') }}">Manage items</a><a class="button button-secondary" href="{{ url_for('store.manage_orders') }}">Manage orders</a>
     {% elif not current_user.is_authenticated %}<a class="button button-primary" href="{{ url_for('auth.login') }}">Sign in to purchase</a>{% endif %}
+    {% if show_store_filters %}<button class="button button-secondary action-panel-trigger" type="button" data-panel-open="store-filters-panel" aria-haspopup="dialog" aria-controls="store-filters-panel">Filters{% if request.args.get('q') or request.args.get('min_price') or request.args.get('max_price') or request.args.get('sort') %}<span class="active-filter-count">On</span>{% endif %}</button>{% endif %}
   </div>
 </section>
 {% if show_store_filters %}
-  <form class="management-filters store-filters" method="get">
-    <div><label for="q">Find an item</label><input id="q" name="q" value="{{ request.args.get('q', '') }}" placeholder="Name or description"></div>
-    <div><label for="min_price">Minimum price ($)</label><input id="min_price" name="min_price" type="number" min="0" step="1" value="{{ request.args.get('min_price', '') }}"></div>
-    <div><label for="max_price">Maximum price ($)</label><input id="max_price" name="max_price" type="number" min="0" step="1" value="{{ request.args.get('max_price', '') }}"></div>
-    <div><label for="sort">Sort by</label><select id="sort" name="sort"><option value="newest" {% if request.args.get('sort', 'newest') == 'newest' %}selected{% endif %}>Newest</option><option value="name" {% if request.args.get('sort') == 'name' %}selected{% endif %}>Name</option><option value="price_low" {% if request.args.get('sort') == 'price_low' %}selected{% endif %}>Price: low to high</option><option value="price_high" {% if request.args.get('sort') == 'price_high' %}selected{% endif %}>Price: high to low</option></select></div>
-    <div class="filter-actions"><button class="button button-primary button-small" type="submit">Filter items</button><a class="button button-quiet button-small" href="{{ url_for('store.catalog') }}">Clear</a></div>
-  </form>
+  <dialog class="action-panel" id="store-filters-panel" aria-labelledby="store-filters-title">
+    <div class="action-panel-content">
+      <header class="action-panel-header">
+        <div><p class="eyebrow">TEAM STORE</p><h2 id="store-filters-title">Filter items</h2><p>Search the catalog or sort by name and price.</p></div>
+        <button class="button button-secondary action-panel-close" type="button" data-panel-close aria-label="Close store filters">×</button>
+      </header>
+      <form class="management-filters store-filters" method="get">
+        <div><label for="q">Find an item</label><input id="q" name="q" value="{{ request.args.get('q', '') }}" placeholder="Name or description"></div>
+        <div><label for="min_price">Minimum price ($)</label><input id="min_price" name="min_price" type="number" min="0" step="1" value="{{ request.args.get('min_price', '') }}"></div>
+        <div><label for="max_price">Maximum price ($)</label><input id="max_price" name="max_price" type="number" min="0" step="1" value="{{ request.args.get('max_price', '') }}"></div>
+        <div><label for="sort">Sort by</label><select id="sort" name="sort"><option value="newest" {% if request.args.get('sort', 'newest') == 'newest' %}selected{% endif %}>Newest</option><option value="name" {% if request.args.get('sort') == 'name' %}selected{% endif %}>Name</option><option value="price_low" {% if request.args.get('sort') == 'price_low' %}selected{% endif %}>Price: low to high</option><option value="price_high" {% if request.args.get('sort') == 'price_high' %}selected{% endif %}>Price: high to low</option></select></div>
+        <div class="filter-actions"><button class="button button-primary button-small" type="submit">Apply filters</button><a class="button button-quiet button-small" href="{{ url_for('store.catalog') }}">Clear</a></div>
+      </form>
+    </div>
+  </dialog>
 {% endif %}
 {% if products %}
   <div class="store-grid">
@@ -32,15 +41,9 @@
             {% if product.available_until %}<span>Until {{ product.available_until.strftime("%b %d, %H:%M UTC") }}</span>{% endif %}
           </div>
           {% if current_user.is_authenticated and current_user.role == 'team' %}
-            <form method="post" action="{{ url_for('store.purchase', product_id=product.id) }}" class="purchase-form">
-              <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-              {% for question in product.questions %}<label for="question_{{ question.id }}">{{ question.text }}</label><input id="question_{{ question.id }}" name="question_{{ question.id }}" maxlength="500" required>{% endfor %}
-              <div class="purchase-actions">
-                {% if product.stock_count is none or product.stock_count > 0 %}<input aria-label="Quantity" name="quantity" type="number" min="1" max="50" value="1">
-                  <button class="button button-primary" type="submit">Place order</button>
-                {% else %}<button class="button button-secondary" type="button" disabled>Sold out</button>{% endif %}
-              </div>
-            </form>
+            {% if product.stock_count is none or product.stock_count > 0 %}
+              <button class="button button-primary button-full" type="button" data-panel-open="purchase-panel-{{ product.id }}" aria-haspopup="dialog" aria-controls="purchase-panel-{{ product.id }}">Order item</button>
+            {% else %}<button class="button button-secondary button-full" type="button" disabled>Sold out</button>{% endif %}
           {% elif not current_user.is_authenticated %}
             <a class="button button-primary button-full" href="{{ url_for('auth.login') }}">Sign in to order</a>
           {% else %}
@@ -48,6 +51,22 @@
           {% endif %}
         </div>
       </article>
+      {% if current_user.is_authenticated and current_user.role == 'team' and (product.stock_count is none or product.stock_count > 0) %}
+        <dialog class="action-panel" id="purchase-panel-{{ product.id }}" aria-labelledby="purchase-title-{{ product.id }}">
+          <div class="action-panel-content">
+            <header class="action-panel-header">
+              <div><p class="eyebrow">TEAM STORE · {{ product.price|dollars }}</p><h2 id="purchase-title-{{ product.id }}">{{ product.name }}</h2><p>Submit an order request. The total will be charged to your team balance.</p></div>
+              <button class="button button-secondary action-panel-close" type="button" data-panel-close aria-label="Close item order panel">×</button>
+            </header>
+            <form method="post" action="{{ url_for('store.purchase', product_id=product.id) }}" class="purchase-form">
+              <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+              {% for question in product.questions %}<label for="question_{{ question.id }}">{{ question.text }}</label><input id="question_{{ question.id }}" name="question_{{ question.id }}" maxlength="500" required>{% endfor %}
+              <label for="quantity_{{ product.id }}">Quantity</label><input id="quantity_{{ product.id }}" name="quantity" type="number" min="1" max="50" value="1" required>
+              <div class="action-panel-actions"><button class="button button-primary" type="submit">Place order</button></div>
+            </form>
+          </div>
+        </dialog>
+      {% endif %}
     {% endfor %}
   </div>
 {% else %}

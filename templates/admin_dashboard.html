@@ -1,9 +1,9 @@
 {% extends "base.html" %}
 {% set is_admin = current_user.role == 'admin' %}
-{% block title %}{{ 'Admin' if is_admin else 'Competition Manager' }} · UBNETDEF{% endblock %}
+{% block title %}{{ 'Management' if is_admin else 'Competition Manager' }} · UBNETDEF{% endblock %}
 {% block content %}
 <section class="page-heading page-heading-row">
-  <div><p class="eyebrow">{{ 'PLATFORM CONTROL' if is_admin else 'COMPETITION MANAGEMENT' }}</p><h1>{{ 'Admin overview' if is_admin else 'Competition Manager' }}</h1><p>Manage competition setup, team access, and store operations.</p></div>
+  <div><p class="eyebrow">{{ 'PLATFORM MANAGEMENT' if is_admin else 'COMPETITION MANAGEMENT' }}</p><h1>{{ 'Management overview' if is_admin else 'Competition Manager' }}</h1><p>Manage competition setup, team access, and store operations.</p></div>
   <div class="heading-actions"><a class="button button-primary" href="{{ url_for('admin.competitions') }}">Create scoreboard</a></div>
 </section>
 {% if is_admin %}
@@ -16,9 +16,17 @@
   </section>
 {% endif %}
 <section class="stat-grid admin-overview-stats">
-  <article class="stat-card"><span>Accounts</span><strong>{{ user_count }}</strong><small>Admin-created access</small></article>
+  <article class="stat-card"><span>Accounts</span><strong>{{ user_count }}</strong><small>Managed user access</small></article>
   <article class="stat-card"><span>Teams</span><strong>{{ team_count }}</strong><small>Team accounts</small></article>
   <article class="stat-card"><span>Competitions</span><strong>{{ competitions|length }}</strong><small>Across all statuses</small></article>
+</section>
+<section class="section-block">
+  <div class="section-heading"><div><p class="eyebrow">QUICK ACCESS</p><h2>Common tasks</h2></div></div>
+  <div class="quick-action-grid">
+    <a class="quick-action-card" href="{{ url_for('admin.competitions') }}"><strong>Scoreboards</strong><span>Create a board or continue competition setup.</span><span class="quick-action-link">Manage scoreboards →</span></a>
+    <a class="quick-action-card" href="{{ url_for('admin.users') }}"><strong>Accounts and teams</strong><span>Create accounts and manage access.</span><span class="quick-action-link">Manage accounts →</span></a>
+    <a class="quick-action-card" href="{{ url_for('store.manage_orders') }}"><strong>Store operations</strong><span>Review team orders and fulfillment.</span><span class="quick-action-link">Manage orders →</span></a>
+  </div>
 </section>
 <section class="section-block">
   <div class="section-heading"><div><p class="eyebrow">OPERATIONS</p><h2>Competition setup</h2></div><a href="{{ url_for('admin.users') }}">Manage accounts →</a></div>

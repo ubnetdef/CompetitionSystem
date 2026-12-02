@@ -159,7 +159,10 @@ def scoreboard():
 
 
 def _render_scoreboard_page():
-    query = Competition.query.filter_by(status="active", is_archived=False)
+    query = Competition.query.filter(
+        Competition.status.in_(("active", "paused")),
+        Competition.is_archived.is_(False),
+    )
     competitions = query.order_by(Competition.name).all()
     settings = db.session.get(PlatformSetting, 1)
     show_competition_selector = bool(
@@ -282,10 +285,10 @@ def scoreboard_live(competition_id):
     competition = db.session.get(Competition, competition_id)
     if (
         competition is None
-        or competition.status != "active"
+        or competition.status not in {"active", "paused"}
         or competition.is_archived
     ):
-        return jsonify(error="Competition not found or not active."), 404
+        return jsonify(error="Competition not found or not publicly available."), 404
 
     hidden_team_ids = {
         team_id

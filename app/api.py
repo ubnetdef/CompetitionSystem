@@ -12,10 +12,14 @@ api_bp = Blueprint("api", __name__, url_prefix="/api/v1")
 
 @api_bp.get("/competitions")
 def competitions():
-    active = Competition.query.filter_by(
-        status="active",
-        is_archived=False,
-    ).order_by(Competition.name).all()
+    public_competitions = (
+        Competition.query.filter(
+            Competition.status.in_(("active", "paused")),
+            Competition.is_archived.is_(False),
+        )
+        .order_by(Competition.name)
+        .all()
+    )
     return jsonify(
         competitions=[
             {
@@ -26,7 +30,7 @@ def competitions():
                 "round_interval_seconds": item.interval_seconds,
                 "round_number": item.round_number,
             }
-            for item in active
+            for item in public_competitions
         ]
     )
 
@@ -37,7 +41,7 @@ def competition_scoreboard(competition_id):
     if (
         competition is None
         or competition.is_archived
-        or competition.status not in {"active", "completed"}
+        or competition.status not in {"active", "paused", "completed"}
     ):
         return jsonify(error="Competition not found or not publicly available."), 404
 

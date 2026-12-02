@@ -1,29 +1,40 @@
 {% extends "base.html" %}
 {% block title %}Accounts · UBNETDEF{% endblock %}
 {% block content %}
-<section class="page-heading page-heading-row">
+<section class="page-heading page-heading-row users-page-heading">
   <div><p class="eyebrow">ACCESS MANAGEMENT</p><h1>Accounts and teams</h1><p>Create accounts for teams and staff. Removing a team account permanently removes its linked team, scoring, banking, store, host, and check data.</p></div>
-  <a class="button button-secondary" href="{{ url_for('admin.dashboard') }}">{{ 'Back to admin' if current_user.role == 'admin' else 'Back to Competition Manager' }}</a>
+  <div class="heading-actions">
+    <button class="button button-primary" type="button" data-panel-open="create-account-panel" aria-haspopup="dialog" aria-controls="create-account-panel">Create account</button>
+    <a class="button button-secondary" href="{{ url_for('admin.dashboard') }}">{{ 'Back to management' if current_user.role == 'admin' else 'Back to Competition Manager' }}</a>
+  </div>
 </section>
-<section class="split-layout">
-  <form class="panel form-panel" method="post">
-    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-    <h2>Create account</h2>
-    <label for="username">Username</label><input id="username" name="username" maxlength="80" required>
-    <label for="password">Initial password</label><input id="password" name="password" type="password" minlength="12" required><small>At least 12 characters. Share it securely and have the team change it with an organizer's help.</small>
-    <label for="role">Role</label>
-    <select id="role" name="role" required>
-      <option value="team">Team account</option><option value="banker">Bank operator</option>
-      {% if is_admin %}<option value="organizer">Competition organizer</option><option value="admin">Administrator</option>{% endif %}
-    </select>
-    <div id="team-display-name-field">
-      <label for="display_name">Display name</label>
-      <input id="display_name" name="display_name" maxlength="120" required>
-      <small>For team accounts, this is the name shown on the scoreboard.</small>
-    </div>
-    <button class="button button-primary" type="submit">Create account</button>
-  </form>
-  <div class="panel info-panel"><p class="eyebrow">ROLE GUIDE</p><h2>Shared access</h2>
+<dialog class="action-panel" id="create-account-panel" aria-labelledby="create-account-title">
+  <div class="action-panel-content">
+    <header class="action-panel-header">
+      <div><p class="eyebrow">ACCESS MANAGEMENT</p><h2 id="create-account-title">Create account</h2><p>Set up a team or staff login.</p></div>
+      <button class="button button-secondary action-panel-close" type="button" data-panel-close aria-label="Close create account panel">×</button>
+    </header>
+    <form class="form-panel" method="post">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      <label for="new_username">Username</label><input id="new_username" name="username" maxlength="80" required autofocus>
+      <label for="new_password">Initial password</label><input id="new_password" name="password" type="password" minlength="12" required><small>At least 12 characters. Share it securely and have the team change it with an organizer's help.</small>
+      <label for="new_role">Role</label>
+      <select id="new_role" name="role" required>
+        <option value="team">Team account</option><option value="banker">Bank operator</option>
+        {% if is_admin %}<option value="organizer">Competition organizer</option><option value="admin">Administrator</option>{% endif %}
+      </select>
+      <div id="team-display-name-field">
+        <label for="new_display_name">Display name</label>
+        <input id="new_display_name" name="display_name" maxlength="120" required>
+        <small>For team accounts, this is the name shown on the scoreboard.</small>
+      </div>
+      <div class="action-panel-actions"><button class="button button-primary" type="submit">Create account</button></div>
+    </form>
+  </div>
+</dialog>
+<details class="help-disclosure">
+  <summary>Account roles and permissions</summary>
+  <div class="panel info-panel">
     <ul class="clean-list">
       <li><strong>Team</strong><span>One shared login per team for the scoreboard, bank account, and store.</span></li>
       <li><strong>Bank operator</strong><span>Manage whole-dollar team balances and store activity.</span></li>
@@ -31,31 +42,79 @@
       <li><strong>Admin</strong><span>Full access, including staff account management.</span></li>
     </ul>
   </div>
-</section>
+</details>
 <section class="section-block">
-  <div class="section-heading"><div><p class="eyebrow">ACCOUNT DIRECTORY</p><h2>{{ users|length }} accounts</h2><p class="muted">Select a column heading to sort.</p></div></div>
+  <div class="section-heading">
+    <div><p class="eyebrow">ACCOUNT DIRECTORY</p><h2>{{ users|length }} accounts</h2><p class="muted">Select a column heading to sort. Use Manage to update an account.</p></div>
+  </div>
   <div class="table-wrap"><table>
     <thead><tr>
       {% for key, label in [('username', 'Username'), ('role', 'Role'), ('team', 'Team'), ('status', 'Status')] %}
         <th><a href="{{ url_for('admin.users', sort=key, direction='desc' if sort_by == key and sort_direction == 'asc' else 'asc') }}">{{ label }}{% if sort_by == key %} {{ '↑' if sort_direction == 'asc' else '↓' }}{% endif %}</a></th>
       {% endfor %}
-      <th>Reset password</th><th>Account actions</th>
+      <th>Actions</th>
     </tr></thead>
     <tbody>{% for user in users %}
       <tr>
-        <td><form class="inline-form username-edit-form" method="post" action="{{ url_for('admin.update_username', user_id=user.id) }}"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input name="username" value="{{ user.username }}" maxlength="80" aria-label="Username for {{ user.username }}" required><button class="button button-secondary button-small" type="submit">Save</button></form></td><td>{{ user.role|title }}</td><td>{{ user.team.name if user.team else "—" }}</td>
+        <td><strong>{{ user.username }}</strong></td>
+        <td>{{ user.role|title }}</td>
+        <td>{{ user.team.name if user.team else "—" }}</td>
         <td><span class="pill pill-{{ 'active' if user.is_active else 'paused' }}">{{ "Active" if user.is_active else "Disabled" }}</span></td>
-        <td><form class="inline-form" method="post" action="{{ url_for('admin.reset_password', user_id=user.id) }}"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input name="password" type="password" minlength="12" placeholder="New password" required><button class="button button-secondary button-small">Reset</button></form></td>
-        <td><div class="account-actions"><form method="post" action="{{ url_for('admin.toggle_user', user_id=user.id) }}"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button class="button button-quiet button-small" {% if user.id == current_user.id %}disabled{% endif %}>{{ "Disable" if user.is_active else "Enable" }}</button></form><form method="post" action="{{ url_for('admin.delete_user', user_id=user.id) }}" data-confirm="Permanently remove account {{ user.username }}{% if user.team %} and team {{ user.team.name }}{% endif %}, including any linked scoring, banking, store, host, and check data? This cannot be undone." onsubmit="return confirm(this.dataset.confirm)"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button class="button button-danger button-small" type="submit" {% if user.id == current_user.id or (user.role == 'admin' and admin_count == 1) %}disabled{% endif %}>Remove</button></form></div></td>
+        <td class="user-row-actions">
+          <form method="post" action="{{ url_for('admin.toggle_user', user_id=user.id) }}">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+            <button class="button button-secondary button-small" type="submit" {% if user.id == current_user.id or (current_user.role == 'organizer' and user.role in ['admin', 'organizer']) %}disabled{% endif %}>{{ "Disable" if user.is_active else "Enable" }}</button>
+          </form>
+          <button class="button button-secondary button-small" type="button" data-panel-open="reset-password-panel-{{ user.id }}" aria-haspopup="dialog" aria-controls="reset-password-panel-{{ user.id }}" {% if current_user.role == 'organizer' and user.role in ['admin', 'organizer'] %}disabled{% endif %}>Reset Password</button>
+          <button class="button button-secondary button-small user-manage-button" type="button" data-panel-open="account-panel-{{ user.id }}" aria-haspopup="dialog" aria-controls="account-panel-{{ user.id }}">Manage</button>
+        </td>
       </tr>
-    {% else %}<tr><td colspan="6" class="table-empty">No accounts have been created.</td></tr>{% endfor %}</tbody>
+    {% else %}<tr><td colspan="5" class="table-empty">No accounts have been created.</td></tr>{% endfor %}</tbody>
   </table></div>
+  {% for user in users %}
+    <dialog class="action-panel" id="reset-password-panel-{{ user.id }}" aria-labelledby="reset-password-title-{{ user.id }}">
+      <div class="action-panel-content">
+        <header class="action-panel-header">
+          <div><p class="eyebrow">ACCOUNT SECURITY</p><h2 id="reset-password-title-{{ user.id }}">Reset password</h2><p>Set a new sign-in password for {{ user.username }}.</p></div>
+          <button class="button button-secondary action-panel-close" type="button" data-panel-close aria-label="Close password reset">×</button>
+        </header>
+        <form class="form-panel" method="post" action="{{ url_for('admin.reset_password', user_id=user.id) }}">
+          <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+          <label for="reset-password-{{ user.id }}">New password</label>
+          <input id="reset-password-{{ user.id }}" name="password" type="password" minlength="12" autocomplete="new-password" required autofocus>
+          <label for="reset-password-confirmation-{{ user.id }}">Confirm new password</label>
+          <input id="reset-password-confirmation-{{ user.id }}" name="password_confirmation" type="password" minlength="12" autocomplete="new-password" required>
+          <small>Use at least 12 characters. The password takes effect immediately.</small>
+          <div class="action-panel-actions"><button class="button button-primary" type="submit">Set new password</button></div>
+        </form>
+      </div>
+    </dialog>
+    <dialog class="action-panel" id="account-panel-{{ user.id }}" aria-labelledby="account-panel-title-{{ user.id }}">
+      <div class="action-panel-content">
+        <header class="action-panel-header">
+          <div><p class="eyebrow">ACCOUNT MANAGEMENT</p><h2 id="account-panel-title-{{ user.id }}">{{ user.username }}</h2><p>{{ user.role|title }}{% if user.team %} · {{ user.team.name }}{% endif %}</p></div>
+          <button class="button button-secondary action-panel-close" type="button" data-panel-close aria-label="Close account panel">×</button>
+        </header>
+        <form class="account-panel-section form-panel" method="post" action="{{ url_for('admin.update_username', user_id=user.id) }}">
+          <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+          <label for="username-{{ user.id }}">Username</label>
+          <div class="inline-form"><input id="username-{{ user.id }}" name="username" value="{{ user.username }}" maxlength="80" required><button class="button button-secondary button-small" type="submit">Save username</button></div>
+        </form>
+        <div class="account-panel-section account-panel-actions">
+          <form method="post" action="{{ url_for('admin.delete_user', user_id=user.id) }}" data-confirm="Permanently remove account {{ user.username }}{% if user.team %} and team {{ user.team.name }}{% endif %}, including any linked scoring, banking, store, host, and check data? This cannot be undone." onsubmit="return confirm(this.dataset.confirm)">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+            <button class="button button-danger" type="submit" {% if user.id == current_user.id or (user.role == 'admin' and admin_count == 1) %}disabled{% endif %}>Remove account</button>
+          </form>
+        </div>
+      </div>
+    </dialog>
+  {% endfor %}
 </section>
 <script>
   (() => {
-    const role = document.getElementById("role");
+    const role = document.getElementById("new_role");
     const field = document.getElementById("team-display-name-field");
-    const displayName = document.getElementById("display_name");
+    const displayName = document.getElementById("new_display_name");
     const updateDisplayNameVisibility = () => {
       const isTeam = role.value === "team";
       field.hidden = !isTeam;
